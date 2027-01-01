@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import java.util.Locale
 
 enum class Lang { ZH, EN }
 
@@ -42,7 +41,7 @@ object AppState {
         L.lang = when (code) {
             "zh" -> Lang.ZH
             "en" -> Lang.EN
-            else -> if (Locale.getDefault().language == "zh") Lang.ZH else Lang.EN
+            else -> Lang.ZH
         }
     }
 

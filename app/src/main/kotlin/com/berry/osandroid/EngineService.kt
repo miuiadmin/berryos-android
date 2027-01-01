@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import java.util.Locale
 
 /**
  * Foreground service that keeps the BerryOS QEMU process alive while the user is in other
@@ -69,7 +68,7 @@ class EngineService : Service() {
         return when (code) {
             "zh" -> true
             "en" -> false
-            else -> Locale.getDefault().language == "zh"
+            else -> true
         }
     }
 
