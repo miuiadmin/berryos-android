@@ -229,6 +229,16 @@ def main() -> None:
             shutil.copyfile(f, share_dir / f.name)
     (assets / "VERSION").write_text(VERSION + "\n")
 
+    lic = ROOT / "app/src/main/assets/licenses"
+    lic.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "Termux packages bundled in libs/ and jniLibs/ (source: https://github.com/termux/termux-packages):",
+        "",
+    ]
+    for pkg in sorted(pkgs):
+        lines.append(f"{pkg} {entries[pkg].get('Version', '?')}")
+    (lic / "TERMUX-COMPONENTS.txt").write_text("\n".join(lines) + "\n")
+
     print(f"fetch-engine: ok · {len(needed_names)} libs · {len(list(libs_dir.iterdir()))} files in assets/engine")
 
 

@@ -47,6 +47,13 @@
 | --- | --- |
 | ![live terminal](docs/screenshots/live-terminal.png) | ![live x86](docs/screenshots/live-x86-preview.png) |
 
+## 合规与第三方许可
+
+APK 内含 QEMU 11.1.4（GPL-2.0）、EDK2/AAVMF/OVMF 固件（BSD-2-Clause-Patent）与 Termux 运行库（96 个包，许可各异）。完整声明见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)；许可证原文与组件清单在 `app/src/main/assets/licenses/`，应用内「设置 → 关于 → 开源许可」可查看并跳转上游源码。发布 APK 前请按 GPL-2.0 要求附上对应源码或书面提供承诺。
+
+![licenses](docs/screenshots/licenses.png)
+
+
 ## 构建
 
 需要：JDK 21、Android SDK Platform 37.1（`compileSdk { release(37) { minorApiLevel = 1 } }`）、Build-Tools 37.0.0。

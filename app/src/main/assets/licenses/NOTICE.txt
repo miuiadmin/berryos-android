@@ -1,0 +1,34 @@
+BerryOS for Android — Third-party notices
+=========================================
+
+This app bundles a QEMU-based emulator engine and UEFI firmware so it can run
+BerryOS raw disk images on Android.
+
+1. QEMU emulator 11.1.4 — GNU General Public License v2.0 (GPL-2.0)
+   Binaries: libberry-qemu-system-aarch64.so, libberry-qemu-system-x86_64.so
+             (jniLibs/arm64-v8a) and 69 shared libraries in engine/libs/.
+   Upstream source: https://www.qemu.org/ (git tag v11.1.4)
+   Android/aarch64 binaries are the Termux packages
+   qemu-system-aarch64-headless and qemu-system-x86-64-headless
+   (https://github.com/termux/termux-packages).
+   License text: GPL-2.0.txt (also available at https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt).
+   Source offer: the complete corresponding source is available from the upstream
+   URLs above and via the BerryOS Android repository's tools/fetch-engine.py, which
+   downloads the exact package versions listed in TERMUX-COMPONENTS.txt.
+
+2. EDK2 / AAVMF / OVMF UEFI firmware — BSD-2-Clause-Patent
+   Files: AAVMF_CODE.fd, AAVMF_VARS.fd, OVMF_CODE.fd, OVMF_VARS.fd
+   (renamed from edk2-aarch64-code.fd, edk2-arm-vars.fd, edk2-x86_64-code.fd, edk2-i386-vars.fd).
+   Source: https://github.com/tianocore/edk2
+   License text: BSD-2-Clause-Patent.txt
+
+3. Termux packages — assorted open-source licenses (LGPL-2.1+, MIT, BSD, ...)
+   The full list of 96 packages and versions is in TERMUX-COMPONENTS.txt.
+   Sources: https://github.com/termux/termux-packages
+   LGPL-2.1 text: LGPL-2.1.txt · MIT text: MIT.txt
+   Each package's complete license text is part of its upstream Termux package.
+
+4. AndroidX / Jetpack Compose / Kotlin — Apache License 2.0
+   https://developer.android.com/jetpack/androidx · https://kotlinlang.org
+
+BerryOS for Android itself is distributed under the terms of its repository.

@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    var route by remember { mutableStateOf("") }
+    if (route == "licenses") {
+        LicensesScreen(onBack = { route = "" })
+        return
+    }
     Page(
         title = L.z("设置", "Settings"),
         back = onBack,
@@ -74,13 +80,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             Group(title = L.z("关于", "About")) {
                 InfoRow(Glyph.Info, L.z("应用", "App"), "BerryOS Android 0.1.0")
                 InfoRow(Glyph.Phone, L.z("包名", "Package"), "com.berry.osandroid")
-                InfoRow(Glyph.Check, L.z("启动引擎", "Boot engine"), L.z("未打包 · 下一里程碑", "Not bundled · next milestone"))
+                InfoRow(Glyph.Check, L.z("启动引擎", "Boot engine"), L.z("已打包 · QEMU 11.1.4", "Bundled · QEMU 11.1.4"))
                 InfoRow(Glyph.Shield, L.z("设计", "Design"), L.z("布局对标 Droidmony（无代码复用）", "Layout modelled on Droidmony (no code reused)"))
+                KitRow(
+                    title = L.z("开源许可", "Open-source licenses"),
+                    icon = Glyph.Logs,
+                    subtitle = L.z("QEMU GPL-2.0 · EDK2 BSD-2-Clause-Patent · Termux 组件", "QEMU GPL-2.0 · EDK2 BSD-2-Clause-Patent · Termux components"),
+                    onClick = { route = "licenses" },
+                )
             }
             Text(
                 L.z(
-                    "BerryOS Android 用来在手机上导入、校验并（引擎接入后）运行 BerryOS 原始镜像。镜像格式由 BerryOS 工具链生成：FAT/CPE 引导卷 + UEFI BOOTAA64.EFI/BOOTX64.EFI + KERNEL.ELF + INITRD.BIN/ROOTFS.CPI。",
-                    "BerryOS Android imports, verifies and — once the engine lands — runs BerryOS raw images on a phone. Images come from the BerryOS toolchain: FAT boot volume + UEFI BOOTAA64.EFI/BOOTX64.EFI + KERNEL.ELF + INITRD.BIN/ROOTFS.CPI.",
+                    "BerryOS Android 用来在手机上导入、校验并运行 BerryOS 原始镜像。镜像格式由 BerryOS 工具链生成：FAT 引导卷 + UEFI BOOTAA64.EFI/BOOTX64.EFI + KERNEL.ELF + INITRD.BIN/ROOTFS.CPI。",
+                    "BerryOS Android imports, verifies and runs BerryOS raw images on a phone. Images come from the BerryOS toolchain: FAT boot volume + UEFI BOOTAA64.EFI/BOOTX64.EFI + KERNEL.ELF + INITRD.BIN/ROOTFS.CPI.",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
