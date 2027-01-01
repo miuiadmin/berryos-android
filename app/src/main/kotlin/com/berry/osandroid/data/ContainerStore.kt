@@ -4,7 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
 
 /** One BerryOS device/container created from a raw disk image. */
 data class Container(
@@ -26,7 +32,32 @@ data class Container(
     val netUser: Boolean,
     val createdAt: Long,
     val lastStartedAt: Long? = null,
+    /** Library entry this container was created from (null for containers migrated from older builds). */
+    val imageId: String? = null,
 )
+
+/**
+ * A raw BerryOS image kept in the device's image library. Downloaded and imported images stay
+ * here so any number of containers can be created from them later.
+ */
+data class ImageEntry(
+    val id: String,
+    val filePath: String,
+    val fileName: String,
+    val report: ImageReport,
+    val edition: String,
+    /** "downloaded" (GitHub/GitLab/custom URL) or "imported" (picked from device storage). */
+    val source: String,
+    val sourceUrl: String? = null,
+    val versionTag: String? = null,
+    val addedAt: Long,
+) {
+    val abi: String get() = report.abi.takeIf { it != "unknown" } ?: ReleaseParsers.abiOf(fileName)
+    val sizeBytes: Long get() = report.sizeBytes
+    val sha256: String get() = report.sha256
+    val semver: String? get() = report.semver
+    val valid: Boolean get() = report.valid
+}
 
 data class ImportProgress(
     val phaseZh: String,
@@ -38,7 +69,7 @@ data class PendingImport(
     val id: String,
     val displayName: String,
     val sourceUri: String,
-    val file: java.io.File,
+    val file: File,
     val report: ImageReport,
 )
 
@@ -64,34 +95,42 @@ fun defaultName(displayName: String): String {
 }
 
 class ContainerStore(private val ctx: Context) {
-    private val root = java.io.File(ctx.filesDir, "berryos")
-    val imagesDir = java.io.File(root, "images").also { it.mkdirs() }
-    private val storeFile = java.io.File(root, "containers.json")
+    private val root = File(ctx.filesDir, "berryos")
+    val imagesDir = File(root, "images").also { it.mkdirs() }
+    private val storeFile = File(root, "containers.json")
+    private val imagesFile = File(root, "images.json")
 
-    private val _containers = kotlinx.coroutines.flow.MutableStateFlow<List<Container>>(emptyList())
-    val containers: kotlinx.coroutines.flow.StateFlow<List<Container>> = _containers
+    private val _containers = MutableStateFlow<List<Container>>(emptyList())
+    val containers: StateFlow<List<Container>> = _containers
+
+    private val _images = MutableStateFlow<List<ImageEntry>>(emptyList())
+    val images: StateFlow<List<ImageEntry>> = _images
 
     init {
+        loadImages()
         load()
+        adoptLegacyImages()
     }
+
+    // ---- containers ----
 
     @Synchronized
     private fun load() {
         val parsed = runCatching {
             if (!storeFile.isFile) return@runCatching emptyList()
-            val arr = org.json.JSONArray(storeFile.readText())
+            val arr = JSONArray(storeFile.readText())
             (0 until arr.length()).map { toContainer(arr.getJSONObject(it)) }
         }.getOrDefault(emptyList())
         // Drop entries whose image vanished (e.g. user cleared app data partially).
-        _containers.value = parsed.filter { java.io.File(it.imagePath).isFile }
+        _containers.value = parsed.filter { File(it.imagePath).isFile }
     }
 
     @Synchronized
     private fun persist(list: List<Container>) {
         runCatching {
-            val arr = org.json.JSONArray()
+            val arr = JSONArray()
             list.forEach { arr.put(fromContainer(it)) }
-            val tmp = java.io.File(root, "containers.json.tmp")
+            val tmp = File(root, "containers.json.tmp")
             tmp.writeText(arr.toString())
             if (!tmp.renameTo(storeFile)) {
                 storeFile.writeText(arr.toString())
@@ -120,22 +159,173 @@ class ContainerStore(private val ctx: Context) {
         return changed
     }
 
+    /** Removes a container. The image stays in the library unless [deleteImage] is explicitly true. */
     @Synchronized
-    fun remove(id: String, deleteImage: Boolean = true) {
+    fun remove(id: String, deleteImage: Boolean = false) {
         val gone = _containers.value.firstOrNull { it.id == id } ?: return
         _containers.value = _containers.value.filterNot { it.id == id }
         persist(_containers.value)
         if (deleteImage) {
-            runCatching { java.io.File(gone.imagePath).delete() }
+            runCatching { File(gone.imagePath).delete() }
         }
     }
 
     @Synchronized
-    fun discardImage(file: java.io.File) {
+    fun discardImage(file: File) {
         runCatching { file.delete() }
     }
 
-    private fun fromContainer(c: Container) = org.json.JSONObject().apply {
+    // ---- image library ----
+
+    @Synchronized
+    private fun loadImages() {
+        val parsed = runCatching {
+            if (!imagesFile.isFile) return@runCatching emptyList()
+            val arr = JSONArray(imagesFile.readText())
+            (0 until arr.length()).map { toImageEntry(arr.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+        _images.value = parsed.filter { File(it.filePath).isFile }
+    }
+
+    @Synchronized
+    private fun persistImages(list: List<ImageEntry>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { arr.put(fromImageEntry(it)) }
+            val tmp = File(root, "images.json.tmp")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(imagesFile)) {
+                imagesFile.writeText(arr.toString())
+                tmp.delete()
+            }
+        }
+    }
+
+    /** Containers created from (or pointing at) the given image file. */
+    fun containersUsing(entry: ImageEntry): List<Container> {
+        val path = entry.filePath
+        val sha = entry.sha256
+        return _containers.value.filter { it.imagePath == path || (sha.isNotBlank() && it.sha256 == sha) }
+    }
+
+    @Synchronized
+    fun findImage(id: String): ImageEntry? = _images.value.firstOrNull { it.id == id }
+
+    @Synchronized
+    fun findImageByPath(path: String): ImageEntry? = _images.value.firstOrNull { it.filePath == path }
+
+    @Synchronized
+    fun findImageBySha(sha: String): ImageEntry? =
+        if (sha.isBlank()) null else _images.value.firstOrNull { it.report.sha256 == sha && File(it.filePath).isFile }
+
+    /**
+     * Saves an inspected image into the library. If an image with the same SHA-256 is already
+     * kept, the duplicate copy at [file] is deleted and the existing entry is returned instead.
+     */
+    @Synchronized
+    fun registerImage(
+        file: File,
+        displayName: String,
+        report: ImageReport,
+        edition: String,
+        source: String,
+        sourceUrl: String? = null,
+        versionTag: String? = null,
+    ): ImageEntry {
+        val path = file.absolutePath
+        _images.value.firstOrNull { it.filePath == path }?.let { return it }
+        if (report.sha256.isNotBlank()) {
+            val same = _images.value.firstOrNull { it.report.sha256 == report.sha256 && File(it.filePath).isFile }
+            if (same != null) {
+                if (same.filePath != path) runCatching { file.delete() }
+                if ((same.sourceUrl == null && sourceUrl != null) || (same.versionTag == null && versionTag != null)) {
+                    val updated = same.copy(
+                        sourceUrl = same.sourceUrl ?: sourceUrl,
+                        versionTag = same.versionTag ?: versionTag,
+                    )
+                    _images.value = _images.value.map { if (it.id == same.id) updated else it }
+                    persistImages(_images.value)
+                    return updated
+                }
+                return same
+            }
+        }
+        val entry = ImageEntry(
+            id = "img-" + UUID.randomUUID().toString().take(8),
+            filePath = path,
+            fileName = displayName,
+            report = report,
+            edition = edition,
+            source = source,
+            sourceUrl = sourceUrl,
+            versionTag = versionTag,
+            addedAt = System.currentTimeMillis(),
+        )
+        _images.value = _images.value + entry
+        persistImages(_images.value)
+        return entry
+    }
+
+    /** Deletes a library entry (and its file). Callers must make sure no container uses it. */
+    @Synchronized
+    fun removeImage(id: String) {
+        val gone = _images.value.firstOrNull { it.id == id } ?: return
+        _images.value = _images.value.filterNot { it.id == id }
+        persistImages(_images.value)
+        runCatching { File(gone.filePath).delete() }
+    }
+
+    /** Older builds stored images without a library: adopt every existing container image. */
+    @Synchronized
+    private fun adoptLegacyImages() {
+        val entries = _images.value.toMutableList()
+        var changed = false
+        val containers = _containers.value.map { c ->
+            val path = File(c.imagePath).absolutePath
+            var entry = entries.firstOrNull { it.filePath == path }
+            if (entry == null) {
+                val abi = c.abi
+                val report = ImageReport(
+                    sizeBytes = c.sizeBytes,
+                    sha256 = c.sha256,
+                    gpt = false,
+                    partitions = emptyList(),
+                    hasBootAA64 = abi == "arm64",
+                    hasBootX64 = abi == "x86_64",
+                    hasKernel = true,
+                    hasInitrd = true,
+                    hasRootfs = true,
+                    hasHello = false,
+                    ident = c.ident,
+                    level = c.level,
+                    semver = c.semver,
+                )
+                entry = ImageEntry(
+                    id = "img-" + UUID.randomUUID().toString().take(8),
+                    filePath = path,
+                    fileName = c.fileName,
+                    report = report,
+                    edition = c.edition,
+                    source = "legacy",
+                    addedAt = c.createdAt,
+                )
+                entries += entry
+                changed = true
+            }
+            if (c.imageId == null) {
+                changed = true
+                c.copy(imageId = entry.id)
+            } else c
+        }
+        if (changed) {
+            _images.value = entries
+            persistImages(entries)
+            _containers.value = containers
+            persist(containers)
+        }
+    }
+
+    private fun fromContainer(c: Container) = JSONObject().apply {
         put("id", c.id)
         put("name", c.name)
         put("imagePath", c.imagePath)
@@ -144,19 +334,20 @@ class ContainerStore(private val ctx: Context) {
         put("sha256", c.sha256)
         put("abi", c.abi)
         put("edition", c.edition)
-        put("semver", c.semver ?: org.json.JSONObject.NULL)
-        put("ident", c.ident ?: org.json.JSONObject.NULL)
-        put("level", c.level ?: org.json.JSONObject.NULL)
+        put("semver", c.semver ?: JSONObject.NULL)
+        put("ident", c.ident ?: JSONObject.NULL)
+        put("level", c.level ?: JSONObject.NULL)
         put("valid", c.valid)
         put("ramMiB", c.ramMiB)
         put("cpus", c.cpus)
         put("accel", c.accel)
         put("netUser", c.netUser)
         put("createdAt", c.createdAt)
-        put("lastStartedAt", c.lastStartedAt ?: org.json.JSONObject.NULL)
+        put("lastStartedAt", c.lastStartedAt ?: JSONObject.NULL)
+        put("imageId", c.imageId ?: JSONObject.NULL)
     }
 
-    private fun toContainer(o: org.json.JSONObject) = Container(
+    private fun toContainer(o: JSONObject) = Container(
         id = o.getString("id"),
         name = o.getString("name"),
         imagePath = o.getString("imagePath"),
@@ -175,11 +366,90 @@ class ContainerStore(private val ctx: Context) {
         netUser = o.optBoolean("netUser", true),
         createdAt = o.optLong("createdAt"),
         lastStartedAt = o.optLong("lastStartedAt", 0L).takeIf { o.has("lastStartedAt") && !o.isNull("lastStartedAt") },
+        imageId = o.optString("imageId").takeIf { o.has("imageId") && !o.isNull("imageId") && it.isNotBlank() },
     )
+
+    private fun fromImageEntry(e: ImageEntry) = JSONObject().apply {
+        put("id", e.id)
+        put("filePath", e.filePath)
+        put("fileName", e.fileName)
+        put("report", reportToJson(e.report))
+        put("edition", e.edition)
+        put("source", e.source)
+        put("sourceUrl", e.sourceUrl ?: JSONObject.NULL)
+        put("versionTag", e.versionTag ?: JSONObject.NULL)
+        put("addedAt", e.addedAt)
+    }
+
+    private fun toImageEntry(o: JSONObject) = ImageEntry(
+        id = o.getString("id"),
+        filePath = o.getString("filePath"),
+        fileName = o.optString("fileName", "image.img"),
+        report = reportFromJson(o.optJSONObject("report") ?: JSONObject()),
+        edition = o.optString("edition", "unknown"),
+        source = o.optString("source", "imported"),
+        sourceUrl = o.optString("sourceUrl").takeIf { o.has("sourceUrl") && !o.isNull("sourceUrl") && it.isNotBlank() },
+        versionTag = o.optString("versionTag").takeIf { o.has("versionTag") && !o.isNull("versionTag") && it.isNotBlank() },
+        addedAt = o.optLong("addedAt"),
+    )
+
+    private fun reportToJson(r: ImageReport) = JSONObject().apply {
+        put("sizeBytes", r.sizeBytes)
+        put("sha256", r.sha256)
+        put("gpt", r.gpt)
+        put("partitions", JSONArray().apply {
+            r.partitions.forEach { p ->
+                put(JSONObject().apply {
+                    put("name", p.name)
+                    put("type", p.type)
+                    put("startLba", p.startLba)
+                    put("sectors", p.sectors)
+                })
+            }
+        })
+        put("hasBootAA64", r.hasBootAA64)
+        put("hasBootX64", r.hasBootX64)
+        put("hasKernel", r.hasKernel)
+        put("hasInitrd", r.hasInitrd)
+        put("hasRootfs", r.hasRootfs)
+        put("hasHello", r.hasHello)
+        put("ident", r.ident ?: JSONObject.NULL)
+        put("level", r.level ?: JSONObject.NULL)
+        put("semver", r.semver ?: JSONObject.NULL)
+    }
+
+    private fun reportFromJson(o: JSONObject): ImageReport {
+        val parts = o.optJSONArray("partitions") ?: JSONArray()
+        val partitions = (0 until parts.length()).map { i ->
+            val p = parts.getJSONObject(i)
+            PartitionInfo(
+                name = p.optString("name"),
+                type = p.optString("type"),
+                startLba = p.optLong("startLba"),
+                sectors = p.optLong("sectors"),
+            )
+        }
+        return ImageReport(
+            sizeBytes = o.optLong("sizeBytes"),
+            sha256 = o.optString("sha256"),
+            gpt = o.optBoolean("gpt"),
+            partitions = partitions,
+            hasBootAA64 = o.optBoolean("hasBootAA64"),
+            hasBootX64 = o.optBoolean("hasBootX64"),
+            hasKernel = o.optBoolean("hasKernel"),
+            hasInitrd = o.optBoolean("hasInitrd"),
+            hasRootfs = o.optBoolean("hasRootfs"),
+            hasHello = o.optBoolean("hasHello"),
+            ident = o.optString("ident").takeIf { o.has("ident") && !o.isNull("ident") && it.isNotBlank() },
+            level = o.optInt("level", -1).takeIf { o.has("level") && !o.isNull("level") && it >= 0 },
+            semver = o.optString("semver").takeIf { o.has("semver") && !o.isNull("semver") && it.isNotBlank() },
+        )
+    }
 }
 
 /**
- * Copies the picked image into app-private storage and inspects it in one go.
+ * Copies the picked image into app-private storage, inspects it, then saves it in the image
+ * library in one go. Existing images with the same SHA-256 are reused instead of duplicated.
  * Runs on Dispatchers.IO; callers report progress on the main thread.
  */
 suspend fun importImage(
@@ -189,8 +459,7 @@ suspend fun importImage(
     displayName: String,
     onProgress: (ImportProgress) -> Unit,
 ): PendingImport = withContext(Dispatchers.IO) {
-    val id = "c-" + System.currentTimeMillis().toString(36)
-    val dest = java.io.File(store.imagesDir, "$id.img")
+    val dest = File(store.imagesDir, "img-" + UUID.randomUUID().toString().take(8) + ".img")
     val resolver = ctx.contentResolver
     var total = -1L
     var label = displayName
@@ -243,5 +512,14 @@ suspend fun importImage(
         throw e
     }
     onProgress(ImportProgress("校验完成", "Verification complete", 1f))
-    PendingImport(id, label, uri.toString(), dest, report)
+    val edition = guessEdition(label, report.abi)
+    val entry = store.registerImage(
+        file = dest,
+        displayName = label,
+        report = report,
+        edition = edition,
+        source = "imported",
+        sourceUrl = uri.toString(),
+    )
+    PendingImport(entry.id, entry.fileName, uri.toString(), File(entry.filePath), entry.report)
 }

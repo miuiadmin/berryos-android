@@ -23,40 +23,56 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
 import com.berry.osandroid.data.DownloadManager
+import com.berry.osandroid.data.ImageEntry
+import com.berry.osandroid.data.PendingImport
+import com.berry.osandroid.data.UpdateManager
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.ui.AppState
 import com.berry.osandroid.ui.BerryTheme
 import com.berry.osandroid.ui.ContainersPage
+import com.berry.osandroid.ui.CreateChooserPage
 import com.berry.osandroid.ui.DevicePage
 import com.berry.osandroid.ui.DownloadPage
+import com.berry.osandroid.ui.ImagesPage
 import com.berry.osandroid.ui.ImportSetupPage
+import com.berry.osandroid.ui.L
 import com.berry.osandroid.ui.SettingsScreen
 import com.berry.osandroid.ui.Sign
+import com.berry.osandroid.ui.appVersionName
+import java.io.File
 
 sealed interface Route {
     data object Home : Route
     data class Import(val uri: Uri, val displayName: String) : Route
+    data class ImageSetup(val imageId: String) : Route
     data class DownloadSetup(val downloadId: String) : Route
+    data object CreateChooser : Route
     data class Device(val id: String, val page: String = "") : Route
 }
 
@@ -64,7 +80,9 @@ sealed interface Route {
 private fun Route.stateKey(): String = when (this) {
     Route.Home -> "home"
     is Route.Import -> "import:$uri"
+    is Route.ImageSetup -> "image-setup:$imageId"
     is Route.DownloadSetup -> "download-setup:$downloadId"
+    Route.CreateChooser -> "create"
     is Route.Device -> "device:$id" + if (page.isNotEmpty()) "/$page" else ""
 }
 
@@ -72,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: ContainerStore
     private lateinit var engine: BerryEngine
     private lateinit var downloads: DownloadManager
+    private lateinit var updates: UpdateManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,11 +100,12 @@ class MainActivity : ComponentActivity() {
         store = app.store
         engine = app.engine
         downloads = app.downloads
+        updates = app.updates
 
         setContent {
             BerryTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-                    BerryApp(store = store, engine = engine)
+                    BerryApp()
                 }
             }
         }
@@ -104,10 +124,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun BerryApp(store: ContainerStore, engine: BerryEngine) {
+    private fun BerryApp() {
+        val ctx = LocalContext.current
         val containers by store.containers.collectAsState()
+        val images by store.images.collectAsState()
+        val updateInfo by updates.info.collectAsState()
         val stack = remember { mutableStateListOf<Route>(Route.Home) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        var showUpdateDialog by remember { mutableStateOf(false) }
         // One saved-state bucket per route: Home keeps its scroll and tab state across pushes, and
         // a popped route is forgotten so it starts anew next time.
         val hold = rememberSaveableStateHolder()
@@ -119,6 +143,45 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Automatic update check against GitHub on every launch; surfaces a dialog when a newer APK exists.
+        LaunchedEffect(Unit) { updates.autoCheck() }
+        val availableRelease = updateInfo.available
+        LaunchedEffect(availableRelease?.version) {
+            if (availableRelease != null) showUpdateDialog = true
+        }
+        if (showUpdateDialog && availableRelease != null) {
+            AlertDialog(
+                onDismissRequest = { showUpdateDialog = false },
+                icon = { Sign(R.drawable.ic_download) },
+                title = { Text(L.z("发现新版本 v${availableRelease.version}", "Update v${availableRelease.version} available")) },
+                text = {
+                    val current = updateInfo.currentVersion.ifBlank { appVersionName(ctx) }
+                    val notes = availableRelease.notes.take(600).trim()
+                    Text(
+                        buildString {
+                            append(L.z("当前版本 v$current，GitHub 上已有 v${availableRelease.version}。", "Installed v$current; v${availableRelease.version} is available on GitHub."))
+                            if (notes.isNotEmpty()) append("\n\n").append(notes)
+                            append("\n\n").append(L.z("下载进度可在「设置 → 应用更新」中查看。", "Download progress is shown in Settings → App updates."))
+                        },
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showUpdateDialog = false
+                            updates.downloadAndInstall()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) { Text(L.z("下载并安装", "Download and install")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUpdateDialog = false }, shapes = ButtonDefaults.shapes()) {
+                        Text(L.z("稍后", "Later"))
+                    }
+                },
+            )
+        }
+
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 runCatching {
@@ -128,9 +191,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // A pushed page takes back first; inside the Settings tab, back returns to the Containers tab.
+        // A pushed page takes back first; inside other tabs, back returns to the Containers tab.
         BackHandler(enabled = stack.size > 1) { pop() }
         BackHandler(enabled = stack.size == 1 && tab != 0) { tab = 0 }
+
+        // After a wizard creates a container: drop the wizard (and the transient create chooser if
+        // it is right underneath) and open the new device page.
+        val finishSetup: (Container) -> Unit = { c ->
+            pop()
+            if (stack.lastOrNull() is Route.CreateChooser) pop()
+            push(Route.Device(c.id))
+        }
 
         val startContainer: (Container) -> Unit = { c ->
             engine.start(c)
@@ -161,14 +232,34 @@ class MainActivity : ComponentActivity() {
                         tab = tab,
                         setTab = { tab = it },
                         containers = containers,
+                        images = images,
+                        store = store,
                         engine = engine,
                         downloads = downloads,
-                        onImport = { picker.launch(arrayOf("*/*")) },
+                        onImportLocal = { picker.launch(arrayOf("*/*")) },
+                        onNewContainer = { push(Route.CreateChooser) },
                         onOpen = { c -> push(Route.Device(c.id)) },
                         onShow = { c -> push(Route.Device(c.id, "live")) },
                         onReview = { id -> push(Route.DownloadSetup(id)) },
+                        onOpenImage = { id -> push(Route.ImageSetup(id)) },
                         startContainer = startContainer,
                         stopContainer = stopContainer,
+                    )
+                    Route.CreateChooser -> CreateChooserPage(
+                        images = images,
+                        store = store,
+                        downloads = downloads,
+                        onBack = pop,
+                        onImport = {
+                            pop()
+                            picker.launch(arrayOf("*/*"))
+                        },
+                        onCreate = { entry -> push(Route.ImageSetup(entry.id)) },
+                        onReviewDownload = { id -> push(Route.DownloadSetup(id)) },
+                        onOnlinePage = {
+                            pop()
+                            tab = 2
+                        },
                     )
                     is Route.Import -> ImportSetupPage(
                         uri = route.uri,
@@ -176,11 +267,33 @@ class MainActivity : ComponentActivity() {
                         store = store,
                         engine = engine,
                         onCancel = pop,
-                        onCreated = { c ->
-                            pop()
-                            push(Route.Device(c.id))
-                        },
+                        onCreated = finishSetup,
                     )
+                    is Route.ImageSetup -> {
+                        val entry = images.firstOrNull { it.id == route.imageId }
+                        if (entry == null) {
+                            LaunchedEffect(route.imageId) { if (stack.lastOrNull() == route) pop() }
+                        } else {
+                            val pending = remember(entry.id, entry.report.sha256) {
+                                PendingImport(
+                                    id = entry.id,
+                                    displayName = entry.fileName,
+                                    sourceUri = entry.sourceUrl ?: "library:${entry.id}",
+                                    file = File(entry.filePath),
+                                    report = entry.report,
+                                )
+                            }
+                            ImportSetupPage(
+                                uri = null,
+                                displayName = entry.fileName,
+                                store = store,
+                                engine = engine,
+                                preloaded = pending,
+                                onCancel = pop,
+                                onCreated = finishSetup,
+                            )
+                        }
+                    }
                     is Route.DownloadSetup -> {
                         val pending = downloads.pendingOf(route.downloadId)
                         if (pending == null) {
@@ -192,14 +305,10 @@ class MainActivity : ComponentActivity() {
                                 store = store,
                                 engine = engine,
                                 preloaded = pending,
-                                onCancel = {
-                                    downloads.discard(route.downloadId)
-                                    pop()
-                                },
+                                onCancel = pop,
                                 onCreated = { c ->
                                     downloads.consume(route.downloadId)
-                                    pop()
-                                    push(Route.Device(c.id))
+                                    finishSetup(c)
                                 },
                             )
                         }
@@ -232,12 +341,16 @@ class MainActivity : ComponentActivity() {
         tab: Int,
         setTab: (Int) -> Unit,
         containers: List<Container>,
+        images: List<ImageEntry>,
+        store: ContainerStore,
         engine: BerryEngine,
         downloads: DownloadManager,
-        onImport: () -> Unit,
+        onImportLocal: () -> Unit,
+        onNewContainer: () -> Unit,
         onOpen: (Container) -> Unit,
         onShow: (Container) -> Unit,
         onReview: (String) -> Unit,
+        onOpenImage: (String) -> Unit,
         startContainer: (Container) -> Unit,
         stopContainer: (Container) -> Unit,
     ) {
@@ -258,13 +371,19 @@ class MainActivity : ComponentActivity() {
                             containers = containers,
                             engine = engine,
                             onOpen = onOpen,
-                            onImport = onImport,
+                            onCreate = onNewContainer,
                             onStart = startContainer,
                             onStop = stopContainer,
                             onShow = onShow,
-                            onDownload = { setTab(1) },
+                            onDownload = { setTab(2) },
                         )
-                        1 -> DownloadPage(downloads = downloads, onReview = onReview)
+                        1 -> ImagesPage(
+                            store = store,
+                            onImport = onImportLocal,
+                            onDownload = { setTab(2) },
+                            onCreate = { entry -> onOpenImage(entry.id) },
+                        )
+                        2 -> DownloadPage(downloads = downloads, onReview = onReview)
                         else -> SettingsScreen()
                     }
                 }
@@ -279,12 +398,18 @@ class MainActivity : ComponentActivity() {
                 ShortNavigationBarItem(
                     tab == 1,
                     { setTab(1) },
-                    { Sign(R.drawable.ic_download, L2("下载", "Download")) },
-                    { Text(L2("下载", "Download")) },
+                    { Sign(R.drawable.ic_image, L2("镜像", "Images")) },
+                    { Text(L2("镜像", "Images")) },
                 )
                 ShortNavigationBarItem(
                     tab == 2,
                     { setTab(2) },
+                    { Sign(R.drawable.ic_download, L2("下载", "Download")) },
+                    { Text(L2("下载", "Download")) },
+                )
+                ShortNavigationBarItem(
+                    tab == 3,
+                    { setTab(3) },
                     { Sign(R.drawable.ic_settings, L2("设置", "Settings")) },
                     { Text(L2("设置", "Settings")) },
                 )
@@ -294,4 +419,4 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun L2(zh: String, en: String): String = com.berry.osandroid.ui.L.z(zh, en)
+private fun L2(zh: String, en: String): String = L.z(zh, en)

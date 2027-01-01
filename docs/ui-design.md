@@ -1,6 +1,6 @@
 # BerryOS Android 界面设计说明（Material 3 Expressive，对齐 Droidmony）
 
-参考项目：[Droidmony](https://github.com/NarYuki/Droidmony)（AGPL-3.0）。本应用采用与 Droidmony 相同的设计系统与页面骨架，内容替换为 BerryOS 的镜像/容器/引擎。图标为 Material Symbols（Apache-2.0）。
+参考项目：[Droidmony](https://github.com/NarYuki/Droidmony)（AGPL-3.0）。本应用采用与 Droidmony 相同的设计系统与页面骨架，内容替换为 BerryOS 的镜像/容器/引擎。界面图标为 Material Symbols（Apache-2.0）；应用 launcher 图标与通知图标使用 Berry IPA Runtime 同款 Berry 3 莓果线稿（自适应图标 + 单色层 + 全密度 PNG）。
 
 ## 设计系统（与 Droidmony 相同）
 
@@ -17,13 +17,20 @@
 
 ## 页面结构
 
-### 主页（双标签，`MainActivity.Tabs`）
-- 底部 `ShortNavigationBar`：容器 / 设置（设置是同一 Activity 的第二个标签页，不是独立设置页）。
-- 下载标签（中间）：在线下载页 `DownloadPage`（见下）。
-- 容器标签：`Page(large = true)` 大标题“容器”+ 数量副标题；`SmallExtendedFloatingActionButton`（首页顶部时展开“导入”）；自适应网格 `GridCells.Adaptive(340.dp)`，间距 12dp。
-  - 空状态 `Nothing`：36dp 卡片 + `Art(ic_phone_android, 64.dp)` + 说明 + 主按钮。
+### 主页（四标签，`MainActivity.Tabs`）
+- 底部 `ShortNavigationBar`：容器（`ic_layers`）/ 镜像（`ic_image`）/ 下载（`ic_download`）/ 设置（`ic_settings`）；设置是同一 Activity 的标签页，不是独立设置页。其他标签按返回键回到容器标签。
+- 容器标签：`Page(large = true)` 大标题“容器”+ 数量副标题；右上在线下载按钮；`SmallExtendedFloatingActionButton`（首页顶部时展开“新建容器”，打开创建来源选择页）；自适应网格 `GridCells.Adaptive(340.dp)`，间距 12dp。
+  - 空状态 `Nothing`：36dp 卡片 + `Art(ic_phone_android, 64.dp)` + 说明 + 主按钮「新建容器」+ 次按钮「在线下载」。
   - 容器卡片：`Card(36dp)` → `Head(name, 状态 · 版本, Face(64dp))`；忙碌时波浪进度条；失败显示原因；运行中显示三列指标（版本形态 / 架构 / 内存，`titleMediumEmphasized` + `labelMedium`）；底部 `PowerButtons`：停止→启动，运行中→显示 + 关闭，失败→重试 + 关闭。
-- 设置标签：顶部 `primaryContainer` 圆角卡（`Art(ic_layers, 64.dp, on=true)` + “BerryOS Android”）；分组行：外观（连接式选项 深色模式 + 动态取色开关）、语言（连接式 简体中文/English）、设备权限（tap + `Mark`）、存储/引擎信息行、关于（开源许可 tap 行）。
+- 镜像标签（`ImagesPage`）：大标题“镜像”+ 已保存数量；镜像卡片与容器/下载卡同款 36dp `Head` + `Face` + 操作行：
+  - 显示形态 · 架构、版本 · 大小 · 来源（在线下载 / 本地导入 / 已有镜像）、文件名（超长截断）、SHA-256 前 12 位、占用容器数。
+  - 主按钮「创建容器」→ 预载该镜像进入 6 步向导（从第 2 步开始）；删除按钮在镜像被容器使用时禁用并显示“N 个容器使用中”；空状态 `Nothing` 提供「导入镜像」+「在线下载」；FAB 展开“导入镜像”；右上在线下载按钮。
+  - 数据：`ContainerStore` 维护 `files/berryos/images.json`（`ImageEntry` + 完整 `ImageReport`）；下载完成 / 导入校验通过即入库；旧版本已存在的容器镜像在启动时自动收编入镜像库；同一 SHA-256 不重复存储。
+- 新建容器页（`CreateChooserPage`，从容器 FAB / 空状态进入）：`Group("创建方式")` 连接式选择「导入 / 镜像库」与「在线下载」。
+  - 导入 / 镜像库：镜像库全部镜像卡片（点击创建）+「从设备导入新镜像」按钮；空库时引导导入或切到在线。
+  - 在线下载：直接拉取 GitHub `miuiadmin/BerryOS` 最新 Releases，用与下载页相同的 `RemoteImageCard`（进度/速度/校验/创建容器）；底部「打开下载页」可去更多版本 / GitLab / 自定义链接。
+- 创建完成后的返回栈：向导关闭（含瞬态的创建选择器），直接打开新设备页；取消向导保留镜像库中的镜像；占位容器可共用同一镜像文件（向导为每个容器生成独立 id 与 16 MiB 数据盘）。
+- 设置标签：顶部 `primaryContainer` 圆角卡（`Art(ic_layers, 64.dp, on=true)` + “BerryOS Android”）；分组行：**应用更新**（当前版本、最新版本、状态、检查更新 tap 行；有新版本时显示 `primaryContainer` 更新卡：版本说明、下载进度、SHA-256 校验、安装按钮、浏览器打开）、外观（连接式选项 深色模式 + 动态取色开关）、语言（连接式 简体中文/English）、设备权限（tap + `Mark`）、存储（容器 / 镜像库数量 / 可用空间）、引擎（QEMU 11.1.4、默认分辨率 1920×1080@60、TCG、后台保活）、关于（开源许可 tap 行）。启动时自动检查 GitHub 更新，发现新版本弹出对话框（下载并安装 / 稍后）。
 
 ### 下载标签页（`DownloadPage`）
 - `Page(large = true)` 大标题“下载”+ 说明；右上刷新按钮。
@@ -36,7 +43,8 @@
   - 失败/取消：`errorContainer` 错误原因或「已取消」，可重试。
 - 自定义链接：`OutlinedTextField` +「下载此链接」按钮，任意外链按文件名推断形态/架构并复用同一进度卡片与校验流程。
 - 下载在应用级 `DownloadManager` 协程中运行，切页/切标签/切后台不中断；下载期间自动启动 `EngineService` 前台服务并显示进度通知（`正在下载镜像 · 51% · 58.1 MiB / 113.0 MiB · 564 KiB/s`，校验阶段显示 `正在校验镜像 · n%`），通知「全部停止」同时停引擎与下载；引擎与下载均无活动时服务自动停止。
-- 取消会删除 `.part` 临时文件；取消向导会清理已下载镜像；启动时清理无主 `.part` 与未关联容器的 `dl-*.img`。
+- 下载完成即入库（镜像库）；已下载且 SHA-256 匹配的远程镜像再次点击下载会直接复用镜像库文件并显示已完成。完成卡片主按钮为「创建容器」，删除按钮仅在无容器使用时删除镜像文件。取消向导只关闭向导，镜像保留在镜像库。
+- 取消会删除 `.part` 临时文件；启动时清理无主 `.part` 与未关联任何容器/镜像库的 `.img`（跳过正在下载与 60 秒内新文件）。
 
 ### 导入与创建向导（`ImportSetupPage`）
 使用 Droidmony 的 `Steps` 骨架：顶部 关闭按钮 + `LinearWavyProgressIndicator` + “1 / 6”，中间 `AnimatedContent` 横向滑入，底部左侧“上一步”（tonal）/右侧“下一步”（expressive 主按钮，占满剩余宽度）。

@@ -55,14 +55,20 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
     private var lastNotify = 0L
 
     init {
-        // Remove interrupted .part files and downloaded images that never became containers.
+        // Remove interrupted .part files and any image file not referenced by a container or the image library.
         Thread({
             runCatching {
-                val keep = store.containers.value.map { java.io.File(it.imagePath).absolutePath }.toSet()
+                val keep = (
+                    store.containers.value.map { File(it.imagePath).absolutePath } +
+                        store.images.value.map { File(it.filePath).absolutePath }
+                    ).toSet()
+                val now = System.currentTimeMillis()
                 store.imagesDir.listFiles()?.forEach { f ->
                     when {
-                        f.name.endsWith(".part") -> f.delete()
-                        f.name.startsWith("dl-") && f.name.endsWith(".img") && f.absolutePath !in keep -> f.delete()
+                        // Never touch a .part that a download started right after launch is writing.
+                        f.name.endsWith(".part") -> if (!hasActive()) f.delete()
+                        // A freshly renamed image may still be verifying/registering; leave recent files alone.
+                        f.name.endsWith(".img") && f.absolutePath !in keep && now - f.lastModified() > 60_000 -> f.delete()
                     }
                 }
             }
@@ -77,6 +83,17 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
 
     fun start(image: RemoteImage) {
         if (jobs[image.id]?.isActive == true) return
+        // Already downloaded and verified (same SHA-256): reuse the library file instead of re-downloading.
+        val existing = image.sha256?.takeIf { it.length == 64 }?.let { store.findImageBySha(it) }
+        if (existing != null && existing.valid) {
+            val pending = PendingImport(existing.id, existing.fileName, "download:${image.url}", File(existing.filePath), existing.report)
+            pendings[pending.id] = pending
+            _states.update {
+                it + (image.id to DownloadState(image, DownloadStage.DONE, bytes = existing.sizeBytes, total = existing.sizeBytes, pending = pending))
+            }
+            EngineService.stopIfIdle(ctx)
+            return
+        }
         update(DownloadState(image = image, stage = DownloadStage.DOWNLOADING, total = image.sizeBytes), force = true)
         runCatching { EngineService.start(ctx) }
         jobs[image.id] = scope.launch { run(image) }
@@ -90,28 +107,43 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
         jobs.remove(id)?.cancel()
     }
 
-    /** Deletes the downloaded file and forgets the state (also used after handing it to a container). */
+    /**
+     * Cancels an active download, or deletes a finished downloaded image from the library when no
+     * container uses it, and forgets the download entry. Accepts either the remote image id or the
+     * library/pending id.
+     */
     fun discard(id: String) {
+        val state = _states.value[id] ?: _states.value.values.firstOrNull { it.pending?.id == id }
+        val imageKey = state?.image?.id ?: id
         jobs.remove(id)?.cancel()
-        pendings.remove(id)?.let { store.discardImage(it.file) }
-        _states.update { it - id }
+        jobs.remove(imageKey)?.cancel()
+        val pending = pendings.remove(id) ?: state?.pending?.also { pendings.remove(it.id) }
+        if (pending != null) {
+            val path = pending.file.absolutePath
+            val entry = store.images.value.firstOrNull { it.filePath == path } ?: store.findImageBySha(pending.report.sha256)
+            if (entry != null && store.containersUsing(entry).isEmpty()) store.removeImage(entry.id)
+        }
+        _states.update { m -> m.filter { (k, s) -> k != id && k != imageKey && s.pending?.id != id } }
         EngineService.notifyUpdate(ctx)
         EngineService.stopIfIdle(ctx)
     }
 
-    /** Called after the wizard created a container: keep/consume the file, drop the download entry. */
-    fun consume(id: String) {
-        pendings.remove(id)
-        _states.update { it - id }
+    /** Called after the wizard created a container: the image stays in the library, drop the download entry. */
+    fun consume(downloadId: String) {
+        pendings.remove(downloadId)
+        _states.update { m -> m.filter { (_, s) -> s.pending?.id != downloadId } }
         EngineService.notifyUpdate(ctx)
         EngineService.stopIfIdle(ctx)
     }
 
-    /** Forgets a finished/failed entry without deleting a file already handed over. */
+    /** Forgets a finished/failed entry without deleting the image already saved in the library. */
     fun forget(id: String) {
-        if (jobs[id]?.isActive == true) return
+        val state = _states.value[id] ?: _states.value.values.firstOrNull { it.pending?.id == id }
+        val imageKey = state?.image?.id ?: id
+        if (jobs[id]?.isActive == true || jobs[imageKey]?.isActive == true) return
         pendings.remove(id)
-        _states.update { it - id }
+        state?.pending?.let { pendings.remove(it.id) }
+        _states.update { m -> m.filter { (k, s) -> k != id && k != imageKey && s.pending?.id != id } }
     }
 
     private fun update(st: DownloadState, force: Boolean = false) {
@@ -137,7 +169,7 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
                     connectTimeout = 15000
                     readTimeout = 30000
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "BerryOS-Android/0.1")
+                    setRequestProperty("User-Agent", "BerryOS-Android")
                     setRequestProperty("Accept", "*/*")
                 }
                 try {
@@ -205,15 +237,28 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
                 finish(image.id)
                 return
             }
+            // Keep the verified image in the library so it can be reused by any number of containers.
+            val edition = image.edition.takeIf { it.isNotBlank() && it != "unknown" } ?: guessEdition(image.fileName, report.abi)
+            val entry = withContext(Dispatchers.IO) {
+                store.registerImage(
+                    file = file,
+                    displayName = image.fileName,
+                    report = report,
+                    edition = edition,
+                    source = "downloaded",
+                    sourceUrl = image.url,
+                    versionTag = image.versionTag,
+                )
+            }
             val pending = PendingImport(
-                id = "dl-" + System.currentTimeMillis().toString(36) + "-" + image.id.hashCode().toUInt().toString(16),
-                displayName = image.fileName,
+                id = entry.id,
+                displayName = entry.fileName,
                 sourceUri = "download:${image.url}",
-                file = file,
-                report = report,
+                file = File(entry.filePath),
+                report = entry.report,
             )
             pendings[pending.id] = pending
-            update(DownloadState(image, DownloadStage.DONE, bytes = file.length(), total = file.length(), pending = pending), force = true)
+            update(DownloadState(image, DownloadStage.DONE, bytes = entry.sizeBytes, total = entry.sizeBytes, pending = pending), force = true)
             finish(image.id)
         } catch (e: CancellationException) {
             part.delete()

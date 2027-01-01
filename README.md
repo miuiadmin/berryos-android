@@ -1,6 +1,6 @@
 # BerryOS for Android
 
-在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面完全采用 Droidmony 的 Material 3 Expressive 设计系统（默认 shapes/typography、Emphasized 字形、SegmentedListItem 分组行、36dp 卡片、ShortNavigationBar 双标签、分步向导、Material Symbols 图标）；Droidmony 为 AGPL-3.0，本项目独立实现并保留其版权声明。
+在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面完全采用 Droidmony 的 Material 3 Expressive 设计系统（默认 shapes/typography、Emphasized 字形、SegmentedListItem 分组行、36dp 卡片、ShortNavigationBar 四标签（容器 / 镜像 / 下载 / 设置）、分步向导、Material Symbols 图标）；Droidmony 为 AGPL-3.0，本项目独立实现并保留其版权声明。
 
 ## 现在能做什么
 
@@ -21,6 +21,11 @@
 | **后台下载与保活**：下载期间自动拉起前台服务并显示进度通知（`正在下载镜像 · 51% · 58.1 MiB / 113.0 MiB · 564 KiB/s`），通知“全部停止”同时停引擎与下载；切后台继续下载 | ✅ 已完成（模拟器实测通知进度与后台下载） |
 | **Live 全屏增强**：沉浸式隐藏系统栏、横屏旋转按钮（`screen_rotation`）、分辨率 · fps 胶囊、软键盘与圆形悬浮按钮，退出恢复系统栏与方向 | ✅ 已完成（实测竖屏/横屏切换保留画面） |
 | **桌面数据盘管理**：文件与存储页查看状态并重置 16 MiB 桌面数据盘（二次确认）；启动时清理 `.part` 与未关联容器的下载残留 | ✅ 已完成 |
+| **镜像库（镜像标签页）**：下载与导入的镜像持久保存（`files/berryos/images.json`），显示形态/版本/大小/来源/SHA-256/占用容器数；可从镜像库反复创建容器，被容器使用时禁止删除；旧版已有容器的镜像自动收编入镜像库；下载页重复点击已下载镜像会直接复用镜像库文件，不重新下载 | ✅ 已完成（模拟器实测下载桌面镜像入镜像库并创建两个容器共用同一文件） |
+| **创建来源选择**：「新建容器」页可选「导入 / 镜像库」或「在线下载」：导入模式列出镜像库全部镜像并提供「从设备导入新镜像」；在线模式直接读取 GitHub 最新 Releases 一键下载并进入创建向导（更多版本 / GitLab / 自定义链接可进下载页） | ✅ 已完成（模拟器实测在线下载 → 校验 → 6 步向导 → 创建） |
+| **GitHub 在线更新（自动检测）**：启动自动请求 `api.github.com/repos/miuiadmin/berryos-android/releases`，发现新版本弹窗提示；「设置 → 应用更新」可手动检查、查看版本与更新说明、下载 APK（进度条）、按 GitHub digest 校验 SHA-256 并调起系统安装器（未授权时引导到「安装未知应用」设置） | ✅ 已完成（单元测试 + 模拟器实测） |
+| **图标**：全部 launcher 图标（自适应图标、单色主题层、mdpi–xxxhdpi PNG、round）与通知图标统一为 Berry IPA Runtime 同款 Berry 3 莓果线稿 | ✅ 已完成（模拟器桌面实测） |
+| **默认分辨率 1920×1080**：QEMU 命令行注入 `opt/berry/display=1920x1080@60` 与 GUI 生产靴 `opt/berry/noktest=1`（与 `tools/berry` 同形），APK 启动镜像即 1920×1080@60 | ✅ 已完成（桌面镜像实测 `FB ok 1920x1080`、`LAUNCH … 1920x1080`，Live 胶囊 `1920×1080`，Files 触摸正常） |
 | 设备桥接（摄像头 / 麦克风 / 位置 / 传感器接入 guest） | 🚧 阶段 2，见 `docs/engine-plan.md` |
 
 > 引擎现在随 APK 打包（约 73 MB debug 包）。启动过程：校验镜像 → 准备虚拟设备 → 分配内存与处理器 → 释放引擎文件（首次）→ 启动 QEMU。QEMU 输出写入 `files/berryos/logs/<id>.serial.log` 并实时回显到日志页；VNC 只监听 `127.0.0.1`。
@@ -29,9 +34,13 @@
 
 在 Android 15 模拟器（arm64）上实际运行的截图：
 
-| 容器主页（卡片 / FAB / ShortNavigationBar） | 导入与创建向导（6 步，波浪进度条） |
+| 容器主页（卡片 / FAB / 四标签导航） | 导入与创建向导（6 步，波浪进度条） |
 | --- | --- |
 | ![home](docs/screenshots/home.png) | ![setup](docs/screenshots/setup.png) |
+
+| 镜像库（下载/导入的镜像，可重复创建容器） | 新建容器来源选择（导入 / 镜像库 vs 在线下载） |
+| --- | --- |
+| ![images](docs/screenshots/images.png) | ![create](docs/screenshots/create.png) |
 
 | 设备详情（状态卡 + 分组圆角列表） | 设置标签页（连接式选项 + 开关） |
 | --- | --- |
@@ -41,7 +50,7 @@
 | --- | --- |
 | ![download](docs/screenshots/download.png) | ![download progress](docs/screenshots/download-progress.png) |
 
-真机式的实时画面上：内嵌 QEMU 启动真实 `berryos-0.2.1-beta.23-desktop-arm64.img`（Android 15 arm64 模拟器实测）：
+真机式的实时画面上：内嵌 QEMU 启动真实 `berryos-0.2.1-beta.23-desktop-arm64.img`（Android 15 arm64 模拟器实测，默认 1920×1080@60）：
 
 | BerryOS 桌面（应用内实时画面） | 点开“文件”应用 |
 | --- | --- |
@@ -60,7 +69,7 @@ APK 内含 QEMU 11.1.4（GPL-2.0）、EDK2/AAVMF/OVMF 固件（BSD-2-Clause-Pate
 
 ## 签名
 
-`berryos-android` 使用统一发布密钥 `keystore/berry-release.p12`（与 `berry-ipa-runtime` 相同，别名 `berry-release`，证书 SHA-256 `1b994e58a033fc62c50255f542b56018afa41cad4acc7e1be4e6e668852d368f`），debug 与 release 统一签名。各 Android 项目的签名盘点与统一/迁移说明见 [`docs/signing.md`](docs/signing.md)。
+`berryos-android` 使用统一的 Berry 私有发布密钥（别名 `berry-release`，`CN=Berry Android`，证书 SHA-256 `45f23f2ecbdb7b7829f25ac2d48763d67d1546b8f798f0a3843e84ff7a055a39`），debug 与 release 统一签名；keystore 不入库，只保存在本机 `~/.berry-keys/berry-android/` 与私有备份仓库 `miuiadmin/berry-android-signing`，构建时可用 `BERRY_KEYSTORE` / `BERRY_KEYSTORE_PASSWORD` / `BERRY_KEY_ALIAS` / `BERRY_KEY_PASSWORD` 覆盖。各 Android 项目的签名盘点与迁移说明见 [`docs/signing.md`](docs/signing.md)。
 
 ## 构建
 
@@ -76,7 +85,7 @@ python3 tools/fetch-engine.py   # 需要 NDK 的 llvm-readelf（自动在 ~/andr
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 # local.properties: sdk.dir=/path/to/android-sdk
 ./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (~73 MB)
-./gradlew :app:testDebugUnitTest    # 镜像解析 + 数据盘单元测试
+./gradlew :app:testDebugUnitTest    # 镜像解析、数据盘、发布解析、更新解析单元测试
 ```
 
 引擎资源目录（未入库）：`app/src/main/jniLibs/arm64-v8a/libberry-qemu-system-{aarch64,x86_64}.so`、`app/src/main/assets/engine/{VERSION,libs,firmware,share}`。
@@ -85,10 +94,13 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 ```
 app/src/main/kotlin/com/berry/osandroid/
-  MainActivity.kt          入口、路由栈、文件选择器
-  SettingsActivity.kt      全屏设置页
+  MainActivity.kt          入口、路由栈（Home 四标签 / 创建选择器 / 创建向导 / 设备页）、启动时自动更新弹窗、文件选择器
+  SettingsActivity.kt      全屏设置页（兼容入口）
   data/ImageInspector.kt   纯 JVM 镜像解析（GPT、引导链、.berryver、SHA-256）
-  data/ContainerStore.kt   容器模型、JSON 持久化、导入（复制 + 校验）
+  data/ContainerStore.kt   容器模型、镜像库（images.json）、JSON 持久化、导入（复制 + 校验 + 入库）
+  data/RemoteSources.kt    GitHub / GitLab Releases 解析与抓取、镜像直链
+  data/DownloadManager.kt  应用级下载器（进度/速度/校验、保存到镜像库、清理、通知联动）
+  data/AppUpdate.kt        GitHub 更新的解析/版本比较、自动检查、APK 下载校验与系统安装器调用
   engine/BerryEngine.kt    启动状态机、QEMU 命令行构造、进程/串口日志/停止
   engine/EngineAssets.kt   首次启动释放内置引擎 libs / 固件 / share
   engine/RfbClient.kt      最小 RFB 3.8 客户端（Raw + DesktopSize、指针/键盘事件）
@@ -96,11 +108,14 @@ app/src/main/kotlin/com/berry/osandroid/
   ui/Theme.kt              Material 3 Expressive 主题、语言与设置状态
   ui/Kit.kt                页面骨架、分组列表、步骤条、对话框等组件
   ui/Glyph.kt              Canvas 绘制的 24×24 线性图标
-  ui/ContainersPage.kt     容器卡片网格 + ShortNavigationBar
+  ui/ContainersPage.kt     容器卡片网格 + 底部导航
+  ui/ImagesPage.kt         镜像库列表（创建容器 / 占用保护 / 删除 / 导入）
+  ui/CreateChooserPage.kt  新建容器来源选择（导入 / 镜像库 vs 在线 GitHub 镜像）
+  ui/DownloadPage.kt       下载标签页（GitHub / GitLab / 自定义直链）
   ui/SetupPage.kt          导入进度 + 创建容器向导（校验、配置、权限、主设备检查）
   ui/DevicePage.kt         设备详情、日志、存储、关于、全屏显示
-  ui/SettingsScreen.kt     设置页
-app/src/test/...            ImageInspector 单元测试
+  ui/SettingsScreen.kt     设置页（外观、语言、权限、存储、引擎、应用更新、关于）
+app/src/test/...            ImageInspector / DataDisk / RemoteSources / AppUpdate 单元测试
 docs/ui-design.md           界面设计说明（对标 Droidmony 的布局学习笔记）
 docs/engine-plan.md         启动引擎与设备桥接的分阶段方案
 ```
@@ -109,4 +124,4 @@ docs/engine-plan.md         启动引擎与设备桥接的分阶段方案
 
 - 镜像格式由 BerryOS 工具链生成，见主仓库 `tools/mkimage`、`tools/mkfat.py`、`tools/mkcpio.py`、`tools/imgledger.py`。
 - 桌面版启动参数来自 `tools/berry/src/qemu.rs`；本应用 `BerryEngine.qemuCommand` 与之同形（pflash 固件对 + raw 镜像挂 virtio + 串口日志）。
-- 本仓库目前是独立本地项目，尚未推送到 GitHub。
+- 本仓库为公开仓库 <https://github.com/miuiadmin/berryos-android>（main 分支发版，APK 签名私钥不入库）。

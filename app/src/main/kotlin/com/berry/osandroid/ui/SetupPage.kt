@@ -120,11 +120,9 @@ fun ImportSetupPage(
     var step by remember { mutableIntStateOf(if (preloaded != null) 1 else 0) }
     val at = IMPORT_STEPS[step]
 
+    // Imported and downloaded images stay in the image library, so closing the wizard keeps them.
     val discardAndLeave = {
-        if (!created) {
-            p?.let { store.discardImage(it.file) }
-            onCancel()
-        }
+        if (!created) onCancel()
     }
     BackHandler(enabled = !created) { if (step > 0) step-- else discardAndLeave() }
 
@@ -164,8 +162,10 @@ fun ImportSetupPage(
         if (created) return
         val pp = p ?: return
         created = true
+        val entryId = store.findImageByPath(pp.file.absolutePath)?.id ?: store.findImageBySha(pp.report.sha256)?.id
         val c = preview.copy(
-            id = pp.id,
+            id = "c-" + System.currentTimeMillis().toString(36) + "-" + java.util.UUID.randomUUID().toString().take(4),
+            imageId = entryId,
             imagePath = pp.file.absolutePath,
             fileName = pp.displayName,
             name = name.trim().ifEmpty { baseHint },
@@ -253,7 +253,7 @@ fun ImportSetupPage(
                     },
                     title = L.z("镜像文件", "Image file"),
                     below = when {
-                        valid -> L.z("镜像已复制并校验通过，可以继续。", "The image is copied and verified; you can go on.")
+                        valid -> L.z("镜像已复制并校验通过，已保存到镜像库，可以继续。", "The image is copied, verified and saved to the image library; you can go on.")
                         error != null -> L.z("复制或校验没有完成，请看下面的原因。", "Copying or verification did not finish; see the reason below.")
                         p != null -> L.z("镜像已复制，但引导文件不完整；下一步可查看详情。", "The image is copied, but the boot chain is incomplete; tap Next for details.")
                         else -> L.z("先在应用里复制并校验，再决定怎么运行它。", "It is copied into the app and verified before it runs.")
@@ -517,7 +517,7 @@ fun ImportSetupPage(
                 Question(
                     R.drawable.ic_check_circle,
                     L.z("就这样创建", "Create it like this"),
-                    L.z("确认后镜像保存在这台设备上，可以随时启动。", "The image stays on this device and can be started at any time."),
+                    L.z("确认后镜像保留在镜像库中，以后还能用它创建更多容器。", "The image stays in the library and can be reused for more containers."),
                 ) {
                     Group {
                         info(R.drawable.ic_sell, L.z("名称", "Name"), name.trim().ifEmpty { baseHint })

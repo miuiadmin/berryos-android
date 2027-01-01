@@ -1,8 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#e5edff" android:pathData="M36,40c0,-7 8,-12 18,-12s18,5 18,12c0,5 -4,9 -9,10c8,2 13,8 13,15c0,8 -9,13 -22,13s-22,-5 -22,-13c0,-7 5,-13 13,-15c-5,-1 -9,-5 -9,-10z"/>
-    <path android:fillColor="#85ddc7" android:pathData="M47,27l5,-9l6,10z"/>
-    <path android:fillColor="#14284a" android:pathData="M30,36a4,4 0 1,0 8,0a4,4 0 1,0 -8,0zM70,36a4,4 0 1,0 8,0a4,4 0 1,0 -8,0z"/>
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- Berry 3 浏览器同款深蓝线稿莓果前景（按 Android 自适应图标 66/108 安全区精准缩放居中） -->
+    <group
+        android:scaleX="1.05"
+        android:scaleY="1.05"
+        android:translateX="-25.6"
+        android:translateY="-62">
+        <path
+            android:pathData="M512,365 C472,308 425,281 378,294 C396,351 445,399 512,426 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M512,365 C535,329 567,308 599,313 C587,351 557,377 512,395 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M512,358 V421"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M512,408 C414,408 318,486 334,619 C349,745 433,804 512,804 C591,804 675,745 690,619 C706,486 610,408 512,408 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M425,484 A29,29 0 1,0 425,542 A29,29 0 1,0 425,484 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M599,484 A29,29 0 1,0 599,542 A29,29 0 1,0 599,484 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M388,596 A29,29 0 1,0 388,654 A29,29 0 1,0 388,596 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M512,565 A29,29 0 1,0 512,623 A29,29 0 1,0 512,565 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+        <path
+            android:pathData="M636,596 A29,29 0 1,0 636,654 A29,29 0 1,0 636,596 Z"
+            android:strokeColor="#182941"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="22" />
+    </group>
 </vector>

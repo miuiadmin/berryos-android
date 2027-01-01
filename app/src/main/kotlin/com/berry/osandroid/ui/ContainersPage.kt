@@ -52,14 +52,14 @@ import com.berry.osandroid.engine.RuntimeState
 import com.berry.osandroid.engine.Stage
 
 /** Droidmony's scroll inset above the extended FAB, plus one FAB margin so the last card's buttons never sit under it. */
-private val FabClearance = 128.dp
+internal val FabClearance = 128.dp
 
 @Composable
 fun ContainersPage(
     containers: List<Container>,
     engine: BerryEngine,
     onOpen: (Container) -> Unit,
-    onImport: () -> Unit,
+    onCreate: () -> Unit,
     onStart: (Container) -> Unit,
     onStop: (Container) -> Unit,
     onShow: (Container) -> Unit,
@@ -90,9 +90,9 @@ fun ContainersPage(
         fab = {
             if (containers.isNotEmpty()) {
                 SmallExtendedFloatingActionButton(
-                    text = { Text(L.z("导入镜像", "Import")) },
+                    text = { Text(L.z("新建容器", "New")) },
                     icon = { Sign(R.drawable.ic_add) },
-                    onClick = onImport,
+                    onClick = onCreate,
                     expanded = fabExpanded,
                 )
             }
@@ -112,21 +112,21 @@ fun ContainersPage(
                         R.drawable.ic_phone_android,
                         L.z("还没有容器", "No container yet"),
                         L.z(
-                            "一个容器就是一台装在手机里的 BerryOS。导入一个原始镜像（.img）开始：ARM64 桌面版、核心版和 x86_64 版都可以。",
-                            "One container is one BerryOS inside your phone. Import a raw image (.img) to start: ARM64 desktop, core and x86_64 editions all work.",
+                            "一个容器就是一台装在手机里的 BerryOS。在线下载镜像，或选择已导入、已下载的镜像开始：ARM64 桌面版、核心版和 x86_64 版都可以。",
+                            "One container is one BerryOS inside your phone. Download an image online, or pick an imported or downloaded one: ARM64 desktop, core and x86_64 editions all work.",
                         ),
                     ) {
                         val h = ButtonDefaults.MediumContainerHeight
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = onImport,
+                                onClick = onCreate,
                                 modifier = Modifier.padding(top = 12.dp).heightIn(h),
                                 shapes = ButtonDefaults.shapesFor(h),
                                 contentPadding = ButtonDefaults.contentPaddingFor(h),
                             ) {
                                 Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                                 Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                                Text(L.z("导入镜像", "Import image"))
+                                Text(L.z("新建容器", "New container"))
                             }
                             FilledTonalButton(
                                 onClick = onDownload,

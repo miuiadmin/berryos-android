@@ -141,8 +141,8 @@ fun DevicePage(
         Sure(
             L.z("删除 ${c.name}？", "Delete ${c.name}?"),
             L.z(
-                "容器及其镜像文件（${formatBytes(c.sizeBytes)}）会从设备上删除，无法恢复。",
-                "The container and its image file (${formatBytes(c.sizeBytes)}) are removed from this device. This cannot be undone.",
+                "容器及其桌面数据盘会被删除，无法恢复；镜像（${formatBytes(c.sizeBytes)}）仍保留在镜像库中，可以再次创建容器。",
+                "The container and its data disk are removed and cannot be restored; the image (${formatBytes(c.sizeBytes)}) stays in the image library and can be used again.",
             ),
             L.z("删除", "Delete"),
             danger = true,
@@ -578,8 +578,8 @@ private fun StoragePage(c: Container, engine: BerryEngine, active: Boolean, onBa
             }
             Group(L.z("危险操作", "Danger zone")) {
                 tap(
-                    R.drawable.ic_delete, L.z("删除容器与镜像", "Delete container and image"),
-                    if (active) L.z("容器运行中，先停止再删除", "Stop the container before deleting") else L.z("此操作不可撤销", "This cannot be undone"),
+                    R.drawable.ic_delete, L.z("删除容器", "Delete container"),
+                    if (active) L.z("容器运行中，先停止再删除", "Stop the container before deleting") else L.z("镜像会保留在镜像库，可在镜像页单独删除", "The image stays in the library and can be deleted there"),
                     enabled = !active, danger = true, onClick = onDelete,
                 )
             }

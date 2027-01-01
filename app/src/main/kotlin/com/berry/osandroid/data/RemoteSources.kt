@@ -151,12 +151,12 @@ object ReleaseParsers {
     }
 }
 
-private fun httpGet(urlString: String, headers: Map<String, String> = emptyMap()): String {
+internal fun httpGet(urlString: String, headers: Map<String, String> = emptyMap()): String {
     val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 20000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "BerryOS-Android/0.1")
+        setRequestProperty("User-Agent", "BerryOS-Android")
         setRequestProperty("Accept", "application/json")
         headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
@@ -178,7 +178,7 @@ private fun headSize(url: String): Long = runCatching {
         connectTimeout = 5000
         readTimeout = 5000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "BerryOS-Android/0.1")
+        setRequestProperty("User-Agent", "BerryOS-Android")
     }
     try {
         if (conn.responseCode in 200..299) conn.contentLengthLong else 0L

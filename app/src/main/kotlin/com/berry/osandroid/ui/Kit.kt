@@ -124,7 +124,7 @@ fun appVersionName(ctx: android.content.Context): String = runCatching {
         @Suppress("DEPRECATION")
         pm.getPackageInfo(ctx.packageName, 0).versionName
     }
-}.getOrNull() ?: "0.2.0"
+}.getOrNull() ?: "0.3.0"
 
 /** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
 fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {

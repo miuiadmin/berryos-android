@@ -283,7 +283,7 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
 }
 
 @Composable
-private fun RemoteImageCard(
+internal fun RemoteImageCard(
     image: RemoteImage,
     state: DownloadState?,
     onDownload: () -> Unit,
@@ -319,7 +319,7 @@ private fun RemoteImageCard(
             Head(
                 title = editionTitle(image.edition, image.abi),
                 below = when {
-                    done -> L.z("${formatBytes(image.sizeBytes)} · 已下载并通过校验", "${formatBytes(image.sizeBytes)} · downloaded and verified")
+                    done -> L.z("${formatBytes(image.sizeBytes)} · 已下载并通过校验，保存在镜像库", "${formatBytes(image.sizeBytes)} · downloaded, verified and saved to the library")
                     active -> L.z("${image.versionTag} · ${formatBytes(if (image.sizeBytes > 0) image.sizeBytes else state?.total ?: 0L)}", "${image.versionTag} · ${formatBytes(if (image.sizeBytes > 0) image.sizeBytes else state?.total ?: 0L)}")
                     else -> buildString {
                         append(image.versionTag)
@@ -392,7 +392,7 @@ private fun RemoteImageCard(
                     ) {
                         Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                         Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                        Text(L.z("导入并创建", "Create container"))
+                        Text(L.z("创建容器", "Create container"))
                     }
                     FilledTonalButton(
                         onClick = onDiscard,
@@ -420,7 +420,7 @@ private fun RemoteImageCard(
 }
 
 @Composable
-private fun editionTitle(edition: String, abi: String): String {
+internal fun editionTitle(edition: String, abi: String): String {
     val e = when (edition) {
         "desktop" -> L.z("桌面版", "Desktop")
         "core" -> L.z("核心版", "Core")
