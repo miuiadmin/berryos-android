@@ -6,9 +6,9 @@
 | --- | --- | --- | --- | --- |
 | `berryos-android` | `com.berry.osandroid` | `keystore/berry-release.p12`（仓库内），debug + release 统一签名 | `CN=Berry IPA Runtime, OU=Release, O=Berry IPA Runtime, L=Local, ST=Local, C=CN` | `1b994e58a033fc62c50255f542b56018afa41cad4acc7e1be4e6e668852d368f` |
 | `berry-ipa-runtime` | `com.berry.ipa.runtime` | `android/app/keystore/berry-release.p12`（仓库内），debug + release 统一签名 | `CN=Berry IPA Runtime, …` | `1b994e58a033fc62c50255f542b56018afa41cad4acc7e1be4e6e668852d368f` |
-| `berry-hap-runtime` | `com.berry.hap.runtime` | 无 release signingConfig；`release.yml` 发布 `assembleDebug` 产物 | `CN=Android Debug, O=Android, C=US`（`~/.android/debug.keystore`） | `f15fecd485c530e0e58f7e48c8d1f7963b9d4e6a31b70d73dd49c3a72783f7e0` |
-| `berry-hapi-android` | `com.berry.hapi` | CI secrets `HAPI_UPLOAD_KEYSTORE_BASE64 / PASSWORD / ALIAS / KEY_PASSWORD`（alias 默认 `upload`），本地 release 未签名 | `CN=Berry-HAPI, OU=Berry, O=miuiadmin` | `dc202da560c233bfe0338d877877feedd9a67dcca4152b33721c201978f57905` |
-| `berry-bot`（android） | `com.berry.bot` | 代码读 `BERRY_UPLOAD_KEYSTORE / PASSWORD / ALIAS / KEY_PASSWORD`（alias 默认 `upload`）；仓库 secrets 实际配置为 `HAPI_UPLOAD_*` | 已发布 APK 与 `berry-hapi-android` 同证书：`CN=Berry-HAPI, OU=Berry, O=miuiadmin` | `dc202da560c233bfe0338d877877feedd9a67dcca4152b33721c201978f57905` |
+| `berry-hap-runtime` | `com.berry.hap.runtime` | **已统一**：`keystore/berry-release.p12`（仓库内），debug + release 统一签名（commit `ac4e998`） | `CN=Berry IPA Runtime, …` | `1b994e58…368f`（旧 v0.1.0 发布包为 Android Debug 签名） |
+| `berry-hapi-android` | `com.berry.hapi` | **仓库已归档（只读，不再发版）**；secrets 已轮换为统一 key（alias `berry-release`）。历史发布包为旧密钥 | `CN=Berry-HAPI, OU=Berry, O=miuiadmin`（旧） | `dc202da560c233bfe0338d877877feedd9a67dcca4152b33721c201978f57905`（旧） |
+| `berry-bot`（android） | `com.berry.bot` | **secrets 已统一**：`BERRY_UPLOAD_KEYSTORE_BASE64 / PASSWORD / ALIAS=berry-release / KEY_PASSWORD`（并同步更新 `HAPI_UPLOAD_*`）指向统一 key；仓库内无 build/release workflow（签名走 secrets/本地 env） | 历史发布 `CN=Berry-HAPI`；下次签名发布起 `CN=Berry IPA Runtime` | 旧 `dc202da5…7905` → 新 `1b994e58…368f` |
 
 备注：
 
@@ -54,10 +54,13 @@ $ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs app/build/output
 # 期望：1b994e58a033fc62c50255f542b56018afa41cad4acc7e1be4e6e668852d368f
 ```
 
-## 尚未迁移的存量项目
+## 统一完成情况（2027-01-01）
 
-- `berry-hap-runtime`：目前发布的 `berry-hap-runtime-debug.apk` 是 Android Debug 签名。下一版切到统一 key 需要一次卸载重装（签名变化）；本次未改动该仓库。
-- `berry-hapi-android` / `berry-bot`：两者共用 `CN=Berry-HAPI`（`dc202da5…`）上传密钥，私钥只存在于 GitHub Actions secrets，不在仓库。迁移到统一 key 需要把两个仓库的 `HAPI_UPLOAD_*` / `BERRY_UPLOAD_*` secrets 换成统一 keystore 的 base64，并接受已装用户一次签名切换（若上架 Play，还需在 Console 重置上传密钥）。在决定之前，这两个项目继续用现有 `Berry-HAPI` 密钥发布，保持可覆盖升级。
+- **berry-ipa-runtime**：统一 key 本体，无需改动。
+- **berryos-android**：已统一（`keystore/berry-release.p12`，debug + release）。
+- **berry-hap-runtime**：已统一并推送（commit `ac4e998`：新增 `keystore/berry-release.p12` + `docs/signing.md`，debug/release 签名；本地 `assembleDebug` 产物已验证指纹 `1b994e58…368f`）。它之前发布的 v0.1.0 是 Android Debug 签名，用户升级到下一版需卸载重装一次。
+- **berry-bot**：GitHub secrets 已全部改为统一 key（`BERRY_UPLOAD_KEYSTORE_BASE64` 指向 `berry-release.p12`、`BERRY_UPLOAD_KEYSTORE_PASSWORD` / `KEY_PASSWORD` = `berry-ipa-runtime`、`BERRY_UPLOAD_KEY_ALIAS` = `berry-release`；同时更新了 `HAPI_UPLOAD_*` 同名 secrets）。仓库当前没有 build/release 签名 workflow，下次用这些 secrets 的签名构建即产出统一 key APK；`docs/RELEASE.md` 里旧的 `dc202da5…` 指纹说明尚未改（未动该活跃仓库源码）。旧 `CN=Berry-HAPI` 签名版本无法覆盖安装新签名，需要卸载重装一次。
+- **berry-hapi-android**：仓库已归档只读（推送被 403 拒绝），无法更新其 `build.yml` 中的 `CN=hapi upload` 证书断言；其 `HAPI_UPLOAD_*` secrets 也已轮换为统一 key。归档仓库不再发版，历史 APK 为旧 `CN=Berry-HAPI` 签名。
 
 ## 安全提示
 
