@@ -3,6 +3,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Unified private Berry Android release key: env BERRY_KEYSTORE or ~/.berry-keys/berry-android/berry-release.p12.
+// The key itself lives only in the private berry-android-signing repo; never commit it here.
+val releaseKeystore: File? = run {
+    val home = System.getProperty("user.home") ?: ""
+    listOfNotNull(
+        System.getenv("BERRY_KEYSTORE"),
+        System.getenv("BERRY_KEYSTORE_PATH"),
+        if (home.isNotBlank()) File(home, ".berry-keys/berry-android/berry-release.p12").absolutePath else null,
+    ).map { File(it.replaceFirst(Regex("^~"), home)) }.firstOrNull { it.isFile }
+}
+val releaseStorePassword: String? = System.getenv("BERRY_KEYSTORE_PASSWORD")
+    ?: releaseKeystore?.parentFile?.let { File(it, "password.txt") }?.takeIf { it.isFile }?.readText()?.trim()
+val releaseKeyAlias: String = System.getenv("BERRY_KEY_ALIAS") ?: "berry-release"
+val releaseKeyPassword: String? = System.getenv("BERRY_KEY_PASSWORD") ?: releaseStorePassword
+
 android {
     namespace = "com.berry.osandroid"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -20,24 +35,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     signingConfigs {
-        create("release") {
-            // Unified Berry Android release key (same key as berry-ipa-runtime; see docs/signing.md).
-            storeFile = rootProject.file("keystore/berry-release.p12")
-            storeType = "PKCS12"
-            storePassword = System.getenv("BERRY_KEYSTORE_PASSWORD") ?: "berry-ipa-runtime"
-            keyAlias = System.getenv("BERRY_KEY_ALIAS") ?: "berry-release"
-            keyPassword = System.getenv("BERRY_KEY_PASSWORD") ?: "berry-ipa-runtime"
-            enableV1Signing = true
-            enableV2Signing = true
+        if (releaseKeystore != null && releaseStorePassword != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storeType = "PKCS12"
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
         }
     }
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     buildFeatures { compose = true }

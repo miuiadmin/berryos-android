@@ -9,3 +9,9 @@ local.properties
 # Bundled engine payload (~190 MB, regenerate with tools/fetch-engine.py)
 app/src/main/assets/engine/
 app/src/main/jniLibs/arm64-v8a/libberry-qemu-system-*.so
+
+# Signing keys must never be committed (backup lives in the private berry-android-signing repo)
+keystore/
+*.p12
+*.jks
+*.keystore
