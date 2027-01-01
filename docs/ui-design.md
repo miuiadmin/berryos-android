@@ -35,7 +35,8 @@
   - 完成：`primaryContainer` +「已下载并通过校验」+「导入并创建」主按钮与删除按钮；点击进入 6 步向导（预载镜像，直接从第 2 步「镜像校验通过」开始）。
   - 失败/取消：`errorContainer` 错误原因或「已取消」，可重试。
 - 自定义链接：`OutlinedTextField` +「下载此链接」按钮，任意外链按文件名推断形态/架构并复用同一进度卡片与校验流程。
-- 下载在应用级 `DownloadManager` 协程中运行，切页/切标签不中断；取消会删除 `.part` 临时文件；取消向导会清理已下载镜像。
+- 下载在应用级 `DownloadManager` 协程中运行，切页/切标签/切后台不中断；下载期间自动启动 `EngineService` 前台服务并显示进度通知（`正在下载镜像 · 51% · 58.1 MiB / 113.0 MiB · 564 KiB/s`，校验阶段显示 `正在校验镜像 · n%`），通知「全部停止」同时停引擎与下载；引擎与下载均无活动时服务自动停止。
+- 取消会删除 `.part` 临时文件；取消向导会清理已下载镜像；启动时清理无主 `.part` 与未关联容器的 `dl-*.img`。
 
 ### 导入与创建向导（`ImportSetupPage`）
 使用 Droidmony 的 `Steps` 骨架：顶部 关闭按钮 + `LinearWavyProgressIndicator` + “1 / 6”，中间 `AnimatedContent` 横向滑入，底部左侧“上一步”（tonal）/右侧“下一步”（expressive 主按钮，占满剩余宽度）。
@@ -57,9 +58,9 @@
   - 性能与配置：`choice` 内存/CPU、`switch` 网络、引擎信息行；运行中禁用并提示。
   - 设备权限：权限行 + `Mark`，点击请求 Android 运行时权限。
   - 日志：`PageColumn` 内 28dp 圆角卡片、可选中等宽文本；右上复制图标。
-  - 文件与存储：镜像路径/大小/SHA-256/数据盘/引擎文件信息行 + 危险色删除行。
+  - 文件与存储：镜像路径/大小/SHA-256 信息行；桌面数据盘分组（16 MiB FAT16 状态；点击「重置桌面数据盘」二次确认后重建，运行中禁用）；引擎文件信息行；危险色删除行。
   - 关于此容器：`primaryContainer` 版本卡 + `Group` 信息行。
-  - 显示（Live）：运行中为全屏黑底 VNC 画面；顶部悬浮返回 / 分辨率·内存 / 停止，右下键盘按钮展开输入栏（软键盘 → virtio-keyboard），触摸 → virtio-tablet。
+  - 显示（Live）：运行中为沉浸式全屏黑底 VNC 画面（隐藏系统栏、边缘滑动临时呼出，退出恢复）。顶部悬浮返回 / 黑色胶囊「宽×高 · fps」与状态点 / 停止；底部悬浮旋转按钮（竖屏 ↔ 横屏，`configChanges` 保留 Live 会话不重建 Activity）与键盘按钮（展开输入栏，软键盘 → virtio-keyboard），触摸 → virtio-tablet。
 
 ### 开源许可（`LicensesScreen`，设置 → 开源许可）
 分组行列表：组件摘要（`info`）、许可证与声明（`tap` 打开文档）、上游源码（`tap` 打开浏览器）；文档页 28dp 圆角卡片 + `SelectionContainer` 文本。
