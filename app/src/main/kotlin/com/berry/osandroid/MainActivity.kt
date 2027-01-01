@@ -18,7 +18,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.berry.osandroid.data.ContainerStore
 import com.berry.osandroid.engine.BerryEngine
@@ -42,8 +41,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppState.load(this)
-        store = ContainerStore(applicationContext)
-        engine = BerryEngine(applicationContext)
+        val app = application as BerryApplication
+        store = app.store
+        engine = app.engine
 
         setContent {
             BerryTheme {
@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
 
     @androidx.compose.runtime.Composable
     private fun BerryApp(store: ContainerStore, engine: BerryEngine) {
-        val scope = rememberCoroutineScope()
         val containers by store.containers.collectAsState()
         val stack = remember { mutableStateListOf<Route>(Route.Home) }
         val push: (Route) -> Unit = { r -> stack.add(r) }
@@ -86,7 +85,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = stack.size > 1) { pop() }
 
         val startContainer: (com.berry.osandroid.data.Container) -> Unit = { c ->
-            engine.start(scope, c)
+            engine.start(c)
             store.update(c.id) { it.copy(lastStartedAt = System.currentTimeMillis()) }
         }
         val stopContainer: (com.berry.osandroid.data.Container) -> Unit = { c -> engine.stop(c.id) }

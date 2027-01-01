@@ -3,11 +3,13 @@ package com.berry.osandroid.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
+import com.berry.osandroid.EngineService
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.DataDisk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -82,6 +84,7 @@ class BerryEngine(private val ctx: Context) {
     private val _states = MutableStateFlow<Map<String, RuntimeState>>(emptyMap())
     val states: StateFlow<Map<String, RuntimeState>> = _states.asStateFlow()
 
+    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val processes = ConcurrentHashMap<String, Process>()
 
@@ -195,9 +198,36 @@ class BerryEngine(private val ctx: Context) {
         }
     }
 
-    fun start(scope: CoroutineScope, c: Container) {
+    /**
+     * Starts a container on the engine's own scope (not the activity's) so the VM keeps
+     * running while the foreground [EngineService] holds the process.
+     */
+    fun start(c: Container) {
         if (jobs[c.id]?.isActive == true) return
-        jobs[c.id] = scope.launch { runStart(c) }
+        jobs[c.id] = engineScope.launch { runStart(c) }
+    }
+
+    /** Stops every running or starting container (notification action / app exit). */
+    fun stopAll() {
+        val running = processes.keys.toList()
+        for (id in running) {
+            processes.remove(id)?.let { runCatching { it.destroy() } }
+            update(id) { it.copy(stage = Stage.STOPPING, log = it.log + stamp("stopping engine")) }
+        }
+        for (id in jobs.keys.filter { it !in running }) {
+            jobs.remove(id)?.cancel()
+            update(id) {
+                it.copy(
+                    stage = Stage.OFF,
+                    vncDisplay = null,
+                    steps = it.steps.map { s -> if (s.state == StepState.RUNNING) s.copy(state = StepState.PENDING) else s },
+                    log = it.log + stamp("stopped by user"),
+                    errorZh = null,
+                    errorEn = null,
+                )
+            }
+        }
+        if (running.isEmpty()) EngineService.stop(ctx)
     }
 
     fun stop(id: String) {
@@ -228,6 +258,7 @@ class BerryEngine(private val ctx: Context) {
         processes.remove(id)?.let { runCatching { it.destroy() } }
         jobs.remove(id)?.cancel()
         _states.update { it - id }
+        if (processes.isEmpty()) EngineService.stop(ctx)
     }
 
     private fun pickVncDisplay(): Int {
@@ -344,6 +375,7 @@ class BerryEngine(private val ctx: Context) {
             pb.environment()["TMPDIR"] = ctx.cacheDir.absolutePath
             val proc = pb.start()
             processes[c.id] = proc
+            if (processes.isNotEmpty()) runCatching { EngineService.start(ctx) }
             if (!currentCoroutineContext().isActive) {
                 runCatching { proc.destroy() }
                 processes.remove(c.id)
@@ -380,6 +412,7 @@ class BerryEngine(private val ctx: Context) {
                         log = it.log + stamp("engine exited with code $code"),
                     )
                 }
+                if (processes.isEmpty()) EngineService.stop(ctx)
             }
         } catch (e: Exception) {
             fail(c, steps, 4, t4, "无法启动引擎：${e.message ?: e.javaClass.simpleName}", "could not start the engine: ${e.message ?: e.javaClass.simpleName}")

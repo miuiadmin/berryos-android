@@ -19,7 +19,9 @@
 - **关键发现：桌面数据盘**。svcmgr 只有在 `BLK_OK`（存在有效块设备）时才把 fs / app / input 三枚 gift 完整交给 launcher；缺少数据盘时 launcher `input=0`，界面能画但任何点击都无效。应用现在为每个 arm64 容器自动生成 16 MiB FAT16 桌面数据盘（与 `tools/core_data.py` 的 `create(desktop=True)` 同形：MBR + LBA2048 FAT16，标签 BERRYDATA），放在 `files/berryos/data/<id>.data.img`，随容器持久化。有数据盘后串口出现 `vblk: MBR 1 partition…`、`BLK ok`、`LAUNCH v=1 … input=65545`。
 - **显示与输入**：`RfbClient` 是最小 RFB 3.8 客户端（None 认证、32bpp little-endian RGB、Raw + DesktopSize），在 `Live` 页把帧缓冲画到 Compose Canvas；触摸映射到 virtio-tablet 绝对坐标（按下/移动/抬起），软键盘把字符/退格/回车/Esc 映射为 X11 keysym 发往 virtio-keyboard。输入写入放在单独写线程（Android 禁止主线程网络写）。
 - **实测**：主页四图标与 Dock 正常显示；点“文件”打开 Files 应用并进入 apps 目录；点 Dock“终端”进入 `bsh>`；软键盘输入 `echo hi` 回车输出 `hi`；停止按钮杀掉 QEMU 进程并回到未运行状态。串口日志与 QEMU 输出实时进入应用日志页。
-- **尚未完成**：前台服务 + WakeLock（应用退到后台时进程可能被系统回收）；x86_64 镜像只验证了二进制可运行与参数构造，尚未跑完整引导；音频、摄像头、传感器桥接（阶段 2）；随包分发 QEMU/EDK2 时的许可证声明与源码获取说明；Termux 方案若合规需要改为自编译构建。
+- **后台保活**：`BerryApplication` 持有进程级 `ContainerStore` / `BerryEngine`（引擎协程跑在自己的 `SupervisorJob` 作用域，不随 Activity 销毁取消）；QEMU 启动时拉起前台服务 `EngineService`（`foregroundServiceType=specialUse`，通知含“全部停止”动作）并持 `PARTIAL_WAKE_LOCK`；最后一个容器退出或通知“全部停止”后服务停止、WakeLock 释放。实测按 Home 回桌面 18 秒后 QEMU 进程仍在、通知仍在，从通知点“全部停止”QEMU/服务/WakeLock 全部清空。
+- **x86_64 实测**：`core-preview-x86_64.img`（57 MiB）经 `-machine pc` + OVMF pflash + IDE（snapshot=on）；网络关闭默认 NIC 后用显式 e1000 netdev（开启用户态网络时）启动，8 秒进入 `BerryOS x86_64 | mini shell`；VNC 1280×800 正常显示，应用内软键盘输入 `help` 回车输出命令列表。默认内存 512 MiB（x86 也用 512 MiB）。
+- **尚未完成**：音频、摄像头、传感器桥接（阶段 2，需 guest 驱动）；随包分发 QEMU/EDK2 时的许可证声明与源码获取说明；Termux 预编译二进制长期应改为自编译构建；x86_64 仅测了 `core-preview`（mini shell），`core-x86_64` 完整 shell 与带 `.data.img` 的 x86 桌面数据盘未测；没有旋转/手势菜单/性能浮层。
 
 ## 1. 不能只靠“打开权限”
 

@@ -15,7 +15,8 @@
 | 设备权限流程（Camera / Microphone / Location 运行时权限） | ✅ 请求流程完成 |
 | **真正启动镜像**：内嵌 QEMU TCG（Termux 11.1.4 aarch64 构建，`libberry-qemu-system-aarch64.so` / `libberry-qemu-system-x86_64.so`）+ AAVMF/OVMF 固件 + 自动创建 16 MiB FAT16 桌面数据盘 | ✅ 阶段 1 完成（arm64 桌面镜像实测启动） |
 | 全屏实时画面：应用内 RFB/VNC 客户端绘制帧缓冲；触摸 = virtio-tablet，软键盘 = virtio-keyboard；停止按钮终止 QEMU | ✅ 已完成（arm64 桌面实测点图标、打开文件/终端、终端输入 `echo hi`） |
-| x86_64 镜像启动（`qemu-system-x86_64` + OVMF + IDE） | ⚙️ 二进制与启动路径已就位，尚未在 Android 上跑完整引导实测 |
+| x86_64 镜像启动（`qemu-system-x86_64` + OVMF + IDE）：实测 `core-preview-x86_64` 到 `mini shell`，VNC 1280×800，软键盘输入 `help` 有输出 | ✅ 已完成 |
+| 后台保活：前台服务 `EngineService`（specialUse）+ `PARTIAL_WAKE_LOCK`，通知栏显示运行状态并可“全部停止” | ✅ 已完成（实测回到桌面 QEMU 仍在跑、通知操作可停干净） |
 | 设备桥接（摄像头 / 麦克风 / 位置 / 传感器接入 guest） | 🚧 阶段 2，见 `docs/engine-plan.md` |
 
 > 引擎现在随 APK 打包（约 73 MB debug 包）。启动过程：校验镜像 → 准备虚拟设备 → 分配内存与处理器 → 释放引擎文件（首次）→ 启动 QEMU。QEMU 输出写入 `files/berryos/logs/<id>.serial.log` 并实时回显到日志页；VNC 只监听 `127.0.0.1`。
@@ -42,9 +43,9 @@
 | --- | --- |
 | ![live desktop](docs/screenshots/live-desktop.png) | ![live files](docs/screenshots/live-files.png) |
 
-| 打开“终端”并用应用内软键盘输入 `echo hi` |
-| --- |
-| ![live terminal](docs/screenshots/live-terminal.png) |
+| 打开“终端”并用应用内软键盘输入 `echo hi` | x86_64 `core-preview` 镜像（mini shell，软键盘输入 `help`） |
+| --- | --- |
+| ![live terminal](docs/screenshots/live-terminal.png) | ![live x86](docs/screenshots/live-x86-preview.png) |
 
 ## 构建
 
