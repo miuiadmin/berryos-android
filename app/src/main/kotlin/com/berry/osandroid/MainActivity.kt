@@ -10,9 +10,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
@@ -25,9 +35,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.ui.AppState
@@ -42,6 +55,13 @@ sealed interface Route {
     data object Home : Route
     data class Import(val uri: Uri, val displayName: String) : Route
     data class Device(val id: String, val page: String = "") : Route
+}
+
+/** A key [rememberSaveableStateHolder] can store in the saved instance state (plain strings only). */
+private fun Route.stateKey(): String = when (this) {
+    Route.Home -> "home"
+    is Route.Import -> "import:$uri"
+    is Route.Device -> "device:$id" + if (page.isNotEmpty()) "/$page" else ""
 }
 
 class MainActivity : ComponentActivity() {
@@ -81,9 +101,17 @@ class MainActivity : ComponentActivity() {
     private fun BerryApp(store: ContainerStore, engine: BerryEngine) {
         val containers by store.containers.collectAsState()
         val stack = remember { mutableStateListOf<Route>(Route.Home) }
-        var tab by remember { mutableIntStateOf(0) }
-        val push: (Route) -> Unit = { r -> stack.add(r) }
-        val pop: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        // One saved-state bucket per route: Home keeps its scroll and tab state across pushes, and
+        // a popped route is forgotten so it starts anew next time.
+        val hold = rememberSaveableStateHolder()
+        val push: (Route) -> Unit = { r -> if (stack.lastOrNull() != r) stack.add(r) }
+        val pop: () -> Unit = {
+            if (stack.size > 1) {
+                hold.removeState(stack.last().stateKey())
+                stack.removeAt(stack.lastIndex)
+            }
+        }
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -94,52 +122,75 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // A pushed page takes back first; inside the Settings tab, back returns to the Containers tab.
         BackHandler(enabled = stack.size > 1) { pop() }
         BackHandler(enabled = stack.size == 1 && tab == 1) { tab = 0 }
 
-        val startContainer: (com.berry.osandroid.data.Container) -> Unit = { c ->
+        val startContainer: (Container) -> Unit = { c ->
             engine.start(c)
             store.update(c.id) { it.copy(lastStartedAt = System.currentTimeMillis()) }
         }
-        val stopContainer: (com.berry.osandroid.data.Container) -> Unit = { c -> engine.stop(c.id) }
+        val stopContainer: (Container) -> Unit = { c -> engine.stop(c.id) }
 
-        when (val route = stack.last()) {
-            Route.Home -> Tabs(
-                tab = tab,
-                setTab = { tab = it },
-                containers = containers,
-                engine = engine,
-                onImport = { picker.launch(arrayOf("*/*")) },
-                onOpen = { c -> push(Route.Device(c.id)) },
-                onShow = { c -> push(Route.Device(c.id, "live")) },
-                startContainer = startContainer,
-                stopContainer = stopContainer,
-            )
-            is Route.Import -> ImportSetupPage(
-                uri = route.uri,
-                displayName = route.displayName,
-                store = store,
-                engine = engine,
-                onCancel = pop,
-                onCreated = { c ->
-                    pop()
-                    push(Route.Device(c.id))
-                },
-            )
-            is Route.Device -> {
-                val c = containers.firstOrNull { it.id == route.id }
-                if (c == null) {
-                    LaunchedEffect(route.id) { pop() }
-                } else {
-                    DevicePage(
-                        c = c,
+        // The same page transition as Droidmony: the new page slides in from the end of the stack,
+        // the old one slips out the other way while both fade.
+        val m = MaterialTheme.motionScheme
+        val space = m.defaultSpatialSpec<IntOffset>()
+        val fade = m.defaultEffectsSpec<Float>()
+        AnimatedContent(
+            stack.toList(),
+            Modifier.fillMaxSize(),
+            transitionSpec = {
+                val d = if (targetState.size >= initialState.size) 1 else -1
+                (slideInHorizontally(space) { d * it / 4 } + fadeIn(fade)) togetherWith
+                    (slideOutHorizontally(space) { -d * it / 4 } + fadeOut(fade))
+            },
+            contentKey = { it.last().stateKey() },
+            label = "route",
+        ) { st ->
+            val route = st.last()
+            hold.SaveableStateProvider(route.stateKey()) {
+                when (route) {
+                    Route.Home -> Tabs(
+                        tab = tab,
+                        setTab = { tab = it },
+                        containers = containers,
                         engine = engine,
-                        store = store,
-                        onBack = pop,
-                        onStart = { startContainer(c) },
-                        onStop = { stopContainer(c) },
-                        initialPage = route.page,
+                        onImport = { picker.launch(arrayOf("*/*")) },
+                        onOpen = { c -> push(Route.Device(c.id)) },
+                        onShow = { c -> push(Route.Device(c.id, "live")) },
+                        startContainer = startContainer,
+                        stopContainer = stopContainer,
                     )
+                    is Route.Import -> ImportSetupPage(
+                        uri = route.uri,
+                        displayName = route.displayName,
+                        store = store,
+                        engine = engine,
+                        onCancel = pop,
+                        onCreated = { c ->
+                            pop()
+                            push(Route.Device(c.id))
+                        },
+                    )
+                    is Route.Device -> {
+                        val c = containers.firstOrNull { it.id == route.id }
+                        if (c == null) {
+                            // Only leave when this page is still the top one; an outgoing page during a
+                            // transition must not pop the next page off the stack.
+                            LaunchedEffect(route.id) { if (stack.lastOrNull() == route) pop() }
+                        } else {
+                            DevicePage(
+                                c = c,
+                                engine = engine,
+                                store = store,
+                                onBack = pop,
+                                onStart = { startContainer(c) },
+                                onStop = { stopContainer(c) },
+                                initialPage = route.page,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -149,19 +200,27 @@ class MainActivity : ComponentActivity() {
     private fun Tabs(
         tab: Int,
         setTab: (Int) -> Unit,
-        containers: List<com.berry.osandroid.data.Container>,
+        containers: List<Container>,
         engine: BerryEngine,
         onImport: () -> Unit,
-        onOpen: (com.berry.osandroid.data.Container) -> Unit,
-        onShow: (com.berry.osandroid.data.Container) -> Unit,
-        startContainer: (com.berry.osandroid.data.Container) -> Unit,
-        stopContainer: (com.berry.osandroid.data.Container) -> Unit,
+        onOpen: (Container) -> Unit,
+        onShow: (Container) -> Unit,
+        startContainer: (Container) -> Unit,
+        stopContainer: (Container) -> Unit,
     ) {
+        // Each tab keeps its own scroll position and in-tab route (e.g. Settings → Licenses).
         val hold = rememberSaveableStateHolder()
+        val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        val below = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                hold.SaveableStateProvider(tab) {
-                    if (tab == 0) {
+            AnimatedContent(
+                tab,
+                Modifier.weight(1f).consumeWindowInsets(below),
+                transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+                label = "tab",
+            ) { k ->
+                hold.SaveableStateProvider(k) {
+                    if (k == 0) {
                         ContainersPage(
                             containers = containers,
                             engine = engine,

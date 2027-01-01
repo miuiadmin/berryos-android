@@ -1,6 +1,7 @@
 package com.berry.osandroid.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -24,15 +25,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +52,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
@@ -63,6 +67,7 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +75,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
@@ -79,7 +86,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -102,6 +112,28 @@ fun formatBytes(bytes: Long): String {
         gb >= 1.0 -> String.format(Locale.US, "%.2f GiB", gb)
         mb >= 1.0 -> String.format(Locale.US, "%.1f MiB", mb)
         else -> String.format(Locale.US, "%.1f KiB", kb)
+    }
+}
+
+/** The app's manifest versionName, or a fallback when the package manager cannot answer. */
+fun appVersionName(ctx: android.content.Context): String = runCatching {
+    val pm = ctx.packageManager
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0)).versionName
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(ctx.packageName, 0).versionName
+    }
+}.getOrNull() ?: "0.1.0"
+
+/** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
+fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {
+    try {
+        launcher.launch(
+            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName),
+        )
+    } catch (_: Exception) {
     }
 }
 
@@ -210,13 +242,18 @@ fun Art(icon: Int, size: Dp = 44.dp, on: Boolean = false) {
 
 /** The device's face: a circle, in the strong colour while it runs. */
 @Composable
-fun Face(kind: String, awake: Boolean, size: Dp = 64.dp) {
+fun Face(kind: String, awake: Boolean, size: Dp = 64.dp, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.colorScheme
+    val back by animateColorAsState(if (awake) s.primary else s.primaryContainer, MaterialTheme.motionScheme.slowEffectsSpec(), label = "colour")
+    val fore by animateColorAsState(if (awake) s.onPrimary else s.onPrimaryContainer, MaterialTheme.motionScheme.slowEffectsSpec(), label = "colour")
     val icon = when (kind) {
-        "x86_64", "pc", "laptop" -> R.drawable.ic_laptop_mac
+        "pc", "laptop", "x86_64" -> R.drawable.ic_laptop_mac
         "tablet" -> R.drawable.ic_tablet
         else -> R.drawable.ic_phone_android
     }
-    Art(icon, size, awake)
+    Box(modifier.size(size).background(back, CircleShape), Alignment.Center) {
+        Sign(icon, null, Modifier.size(size * 0.46f), fore)
+    }
 }
 
 @Composable
@@ -277,19 +314,14 @@ fun StepList(steps: List<String>, now: Int, failed: Int = -1, end: (Int) -> Stri
 
 @Composable
 fun StepList(steps: List<RuntimeStep>, state: RuntimeState) {
-    val now = state.activeStep
-    val failed = state.steps.indexOfFirst { it.state == StepState.FAILED }
-    val doneIdx = state.steps.indexOfLast { it.state == StepState.DONE }
-    val displayNow = when {
-        state.stage == Stage.FAILED -> failed
-        state.busy -> state.steps.indexOfFirst { it.state == StepState.RUNNING }.coerceAtLeast(0).let { if (it < 0) now else it }
-        state.stage == Stage.RUNNING || state.stage == Stage.OFF -> state.steps.size
-        else -> now
-    }
+    // activeStep already picks the running/failed step, and falls back to the completed
+    // count when nothing is in flight (e.g. once running, or while stopping).
+    val failedIdx = state.steps.indexOfFirst { it.state == StepState.FAILED }
+    val displayNow = if (failedIdx >= 0) failedIdx else state.activeStep
     StepList(
         steps = steps.map { L.z(it.zh, it.en) },
         now = displayNow,
-        failed = if (state.stage == Stage.FAILED) failed else -1,
+        failed = if (state.stage == Stage.FAILED && failedIdx >= 0) failedIdx else -1,
         end = { i -> state.steps.getOrNull(i)?.ms?.let { String.format(Locale.US, "%.1f s", it / 1000f) } },
     )
 }
@@ -505,7 +537,7 @@ fun <T> Choice(options: List<Pair<T, String>>, now: T, enabled: Boolean = true, 
         contentPadding = if (joined) PaddingValues(4.dp, 10.dp) else PaddingValues(16.dp, 10.dp),
     ) { Text(n, maxLines = 1) }
     if (joined) {
-        Row(modifier.fillMaxWidth(), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        Row(modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             options.forEachIndexed { i, (k, n) ->
                 one(
                     k, n,
@@ -519,10 +551,61 @@ fun <T> Choice(options: List<Pair<T, String>>, now: T, enabled: Boolean = true, 
             }
         }
     } else {
-        androidx.compose.foundation.layout.FlowRow(modifier, Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.layout.FlowRow(modifier.selectableGroup(), Arrangement.spacedBy(6.dp)) {
             for ((k, n) in options) one(k, n, Modifier, ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size))
         }
     }
+}
+
+/** A value that is typed: the dialog asks for it. `check` says what is wrong, or null. */
+@Composable
+fun Ask(
+    title: String,
+    value: String,
+    hint: String = "",
+    check: (String) -> String? = { null },
+    close: () -> Unit,
+    done: (String) -> Unit,
+) {
+    var v by remember { mutableStateOf(TextFieldValue(value, TextRange(0, value.length))) }
+    val wrong = check(v.text)
+    val f = remember { FocusRequester() }
+    // The dialog window attaches a frame or so after its content composes; never crash if the
+    // focus request lands before the field is attached.
+    LaunchedEffect(Unit) {
+        try {
+            f.requestFocus()
+        } catch (_: IllegalStateException) {
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        confirmButton = {
+            Button(
+                onClick = { done(v.text.trim()) },
+                shapes = ButtonDefaults.shapes(),
+                enabled = wrong == null,
+            ) { Text("OK") }
+        },
+        dismissButton = {
+            TextButton(close, shapes = ButtonDefaults.shapes()) { Text(L.z("取消", "Cancel")) }
+        },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = v,
+                onValueChange = { v = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(f),
+                singleLine = true,
+                placeholder = { Text(hint) },
+                isError = wrong != null,
+                supportingText = wrong?.let { msg -> { Text(msg) } },
+                shape = MaterialTheme.shapes.large,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions { if (wrong == null) done(v.text.trim()) },
+            )
+        },
+    )
 }
 
 @Composable
@@ -547,7 +630,7 @@ fun Sure(title: String, text: String, yes: String, danger: Boolean = false, clos
 @Composable
 fun RowScope.Onward(text: String, h: Dp, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Button(onClick, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).heightIn(h), enabled = enabled) {
-        if (icon != null) { Sign(icon, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h))); Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h))) }
+        if (icon != null) { Sign(icon); Spacer(Modifier.width(10.dp)) }
         Text(text, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -618,7 +701,7 @@ fun Steps(
         ) { content(it) }
         val h = ButtonDefaults.MediumContainerHeight
         Row(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(20.dp, 12.dp).navigationBarsPadding(),
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(20.dp, 12.dp),
             Arrangement.spacedBy(8.dp),
         ) {
             if (back != null) {
@@ -639,16 +722,36 @@ fun Modifier.turned(): Modifier {
 
 @Composable
 fun TonalButton(text: String, enabled: Boolean = true, icon: Int? = null, onClick: () -> Unit) {
-    FilledTonalButton(onClick, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 52.dp)) {
-        if (icon != null) { Sign(icon, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.titleMedium)
+    val h = ButtonDefaults.MediumContainerHeight
+    FilledTonalButton(
+        onClick,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapesFor(h),
+        modifier = Modifier.heightIn(h),
+        contentPadding = ButtonDefaults.contentPaddingFor(h),
+    ) {
+        if (icon != null) {
+            Sign(icon, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
+        }
+        Text(text, style = MaterialTheme.typography.titleMediumEmphasized)
     }
 }
 
 @Composable
 fun OnwardButton(text: String, enabled: Boolean = true, icon: Int? = null, onClick: () -> Unit) {
-    Button(onClick, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 52.dp)) {
-        if (icon != null) { Sign(icon, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.titleMedium)
+    val h = ButtonDefaults.MediumContainerHeight
+    Button(
+        onClick,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapesFor(h),
+        modifier = Modifier.heightIn(h),
+        contentPadding = ButtonDefaults.contentPaddingFor(h),
+    ) {
+        if (icon != null) {
+            Sign(icon, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
+        }
+        Text(text, style = MaterialTheme.typography.titleMediumEmphasized)
     }
 }

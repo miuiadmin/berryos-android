@@ -2,6 +2,10 @@ package com.berry.osandroid.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +29,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
@@ -36,12 +41,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.berry.osandroid.R
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.engine.RuntimeState
 import com.berry.osandroid.engine.Stage
+
+/** Droidmony's scroll inset above the extended FAB, plus one FAB margin so the last card's buttons never sit under it. */
+private val FabClearance = 128.dp
 
 @Composable
 fun ContainersPage(
@@ -60,10 +69,11 @@ fun ContainersPage(
         st != Stage.OFF && st != Stage.FAILED
     }
     val subtitle = when {
-        containers.isEmpty() -> L.z("在 Android 上运行 BerryOS 镜像", "Run BerryOS images on Android")
-        running > 0 -> L.z("$running 个运行中 · 共 ${containers.size} 个", "$running running · ${containers.size} total")
-        else -> L.z("共 ${containers.size} 个容器", "${containers.size} ${if (containers.size == 1) "container" else "containers"}")
+        containers.isEmpty() -> null
+        running > 0 -> L.z("共 ${containers.size} 个，$running 个正在运行", "$running of ${containers.size} running")
+        else -> L.z("共 ${containers.size} 个，均已停止", "${containers.size} ${if (containers.size == 1) "container" else "containers"}")
     }
+    val fabExpanded by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
     Page(
         title = L.z("容器", "Containers"),
         back = null,
@@ -75,7 +85,7 @@ fun ContainersPage(
                     text = { Text(L.z("导入镜像", "Import")) },
                     icon = { Sign(R.drawable.ic_add) },
                     onClick = onImport,
-                    expanded = remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }.value,
+                    expanded = fabExpanded,
                 )
             }
         },
@@ -84,7 +94,7 @@ fun ContainersPage(
             GridCells.Adaptive(340.dp),
             Modifier.fillMaxSize(),
             gridState,
-            PaddingValues(16.dp, p.calculateTopPadding() + 8.dp, 16.dp, p.calculateBottomPadding() + 112.dp),
+            PaddingValues(16.dp, p.calculateTopPadding() + 8.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -116,6 +126,7 @@ fun ContainersPage(
                 DeviceCard(
                     c = c,
                     state = states[c.id] ?: RuntimeState(),
+                    modifier = Modifier.animateItem(),
                     open = { onOpen(c) },
                     start = { onStart(c) },
                     stop = { onStop(c) },
@@ -134,46 +145,78 @@ private fun DeviceCard(
     start: () -> Unit,
     stop: () -> Unit,
     show: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val active = state.stage == Stage.VERIFYING || state.stage == Stage.PREPARING || state.stage == Stage.STARTING || state.stage == Stage.RUNNING || state.stage == Stage.STOPPING
+    val active = state.stage != Stage.OFF && state.stage != Stage.FAILED
     val failed = state.stage == Stage.FAILED
     val s = MaterialTheme.colorScheme
+    val m = MaterialTheme.motionScheme
     val back by animateColorAsState(
-        if (active) s.primaryContainer else if (failed) s.errorContainer else s.surfaceBright,
-        MaterialTheme.motionScheme.slowEffectsSpec(),
-        label = "card",
+        targetValue = when {
+            active -> s.primaryContainer
+            failed -> s.errorContainer
+            else -> s.surfaceBright
+        },
+        animationSpec = m.slowEffectsSpec(),
+        label = "card background",
     )
-    val fore = when {
-        active -> s.onPrimaryContainer
-        failed -> s.onErrorContainer
-        else -> s.onSurface
-    }
-    val below = buildString {
-        if (state.busy) append("${(state.fraction * 100).toInt()}% ")
-        append(stageText(state.stage))
-        append(" · v").append(c.semver ?: "?")
-    }
+    val fore by animateColorAsState(
+        targetValue = when {
+            active -> s.onPrimaryContainer
+            failed -> s.onErrorContainer
+            else -> s.onSurface
+        },
+        animationSpec = m.slowEffectsSpec(),
+        label = "card foreground",
+    )
+    val spatial = m.defaultSpatialSpec<IntSize>()
+    val fade = m.defaultEffectsSpec<Float>()
+    val version = c.semver?.trim()?.takeIf { it.isNotEmpty() }?.let { "v$it" }
+    val progress = if (state.busy && state.stage != Stage.STOPPING) {
+        "${(state.fraction.coerceIn(0f, 1f) * 100).toInt()}% "
+    } else ""
+    val below = listOfNotNull(progress + stageText(state.stage), version).joinToString(" · ")
+    val reason = state.errorZh?.let { L.z(it, state.errorEn ?: it) } ?: state.errorEn
     Card(
         onClick = open,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(36.dp),
         colors = CardDefaults.cardColors(containerColor = back, contentColor = fore),
     ) {
         Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
             Head(c.name, below, { Face(faceKind(c), active, 64.dp) })
-            AnimatedVisibility(state.busy) { StageBar(state.stage, state) }
-            if (failed && state.errorZh != null) {
-                Text(
-                    L.z(state.errorZh, state.errorEn ?: state.errorZh),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = fore.copy(alpha = 0.85f),
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            AnimatedVisibility(
+                visible = state.busy,
+                enter = fadeIn(fade) + expandVertically(spatial),
+                exit = fadeOut(fade) + shrinkVertically(spatial),
+                label = "stage",
+            ) {
+                StageBar(state.stage, state)
             }
-            AnimatedVisibility(state.stage == Stage.RUNNING) {
+            AnimatedVisibility(
+                visible = failed && reason != null,
+                enter = fadeIn(fade) + expandVertically(spatial),
+                exit = fadeOut(fade) + shrinkVertically(spatial),
+                label = "failure",
+            ) {
+                reason?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = fore.copy(alpha = 0.85f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = state.stage == Stage.RUNNING,
+                enter = fadeIn(fade) + expandVertically(spatial),
+                exit = fadeOut(fade) + shrinkVertically(spatial),
+                label = "metrics",
+            ) {
                 Row(Modifier.fillMaxWidth()) {
-                    Measure(L.z("版本形态", "Edition"), c.edition)
+                    Measure(L.z("形态", "Edition"), c.edition)
                     Measure(L.z("架构", "Arch"), c.abi)
                     Measure(L.z("内存", "Memory"), "${c.ramMiB} MiB")
                 }
@@ -187,7 +230,13 @@ private fun DeviceCard(
 private fun RowScope.Measure(name: String, value: String) {
     Column(Modifier.weight(1f)) {
         Text(value, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(name, style = MaterialTheme.typography.labelMedium, color = androidx.compose.material3.LocalContentColor.current.copy(alpha = 0.8f))
+        Text(
+            name,
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalContentColor.current.copy(alpha = 0.8f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -204,38 +253,75 @@ fun PowerButtons(
     onOpen: (() -> Unit)?,
 ) {
     val h = ButtonDefaults.MediumContainerHeight
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         when {
             failed -> {
-                Button(start, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                Button(
+                    onClick = start,
+                    shapes = ButtonDefaults.shapesFor(h),
+                    modifier = Modifier.weight(1f).heightIn(h),
+                    contentPadding = ButtonDefaults.contentPaddingFor(h),
+                ) {
                     Sign(R.drawable.ic_refresh, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                     Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                     Text(L.z("重试", "Try again"))
                 }
-                FilledTonalButton(stop, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                FilledTonalButton(
+                    onClick = stop,
+                    shapes = ButtonDefaults.shapesFor(h),
+                    modifier = Modifier.heightIn(h),
+                    contentPadding = ButtonDefaults.contentPaddingFor(h),
+                ) {
+                    Sign(R.drawable.ic_power_settings_new, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+                    Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                     Text(L.z("关闭", "Reset"))
                 }
             }
             active -> {
-                Button(show, enabled = state.stage == Stage.RUNNING, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                Button(
+                    onClick = show,
+                    enabled = state.stage != Stage.STOPPING,
+                    shapes = ButtonDefaults.shapesFor(h),
+                    modifier = Modifier.weight(1f).heightIn(h),
+                    contentPadding = ButtonDefaults.contentPaddingFor(h),
+                ) {
                     Sign(R.drawable.ic_open_in_full, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                     Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                     Text(L.z("显示", "Show"))
                 }
-                FilledTonalButton(stop, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                FilledTonalButton(
+                    onClick = stop,
+                    shapes = ButtonDefaults.shapesFor(h),
+                    modifier = Modifier.heightIn(h),
+                    contentPadding = ButtonDefaults.contentPaddingFor(h),
+                ) {
                     Sign(R.drawable.ic_power_settings_new, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                     Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                     Text(if (state.stage == Stage.STOPPING) L.z("强制停止", "Force") else L.z("关闭", "Off"))
                 }
             }
             else -> {
-                Button(start, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.weight(1f).heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                Button(
+                    onClick = start,
+                    shapes = ButtonDefaults.shapesFor(h),
+                    modifier = Modifier.weight(1f).heightIn(h),
+                    contentPadding = ButtonDefaults.contentPaddingFor(h),
+                ) {
                     Sign(R.drawable.ic_play_arrow, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                     Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
                     Text(L.z("启动", "Start"))
                 }
                 if (onOpen != null) {
-                    FilledTonalButton(onOpen, shapes = ButtonDefaults.shapesFor(h), modifier = Modifier.heightIn(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+                    FilledTonalButton(
+                        onClick = onOpen,
+                        shapes = ButtonDefaults.shapesFor(h),
+                        modifier = Modifier.heightIn(h),
+                        contentPadding = ButtonDefaults.contentPaddingFor(h),
+                    ) {
                         Sign(R.drawable.ic_open_in_full, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
                     }
                 }

@@ -39,6 +39,7 @@
 - 状态卡：36dp tonal 卡（运行 `primaryContainer` / 失败 `errorContainer` / 停止 `surfaceBright`）→ `Head(状态, 进度% 或已运行时长, Face)` → 忙碌/失败时 `StepList`（带每步耗时的四/五步，`ic_check_circle` / `Busy` / `ic_warning`）→ `PowerButtons`。
 - 分组圆角列表（`Rows.page` → 44dp `Art` 圆形图标 + `titleMediumEmphasized` 标题 + 单行副标题 + 旋转 90° 的 `expand_more`）：
   性能与配置、网络、设备权限、日志、文件与存储、关于此容器。
+- 右侧 `more_vert` 菜单：重命名（`Ask` 对话框写回存储）、删除容器（运行中禁用）；分组圆角列表下方带说明。
 - 子页：
   - 性能与配置：`choice` 内存/CPU、`switch` 网络、引擎信息行；运行中禁用并提示。
   - 设备权限：权限行 + `Mark`，点击请求 Android 运行时权限。
