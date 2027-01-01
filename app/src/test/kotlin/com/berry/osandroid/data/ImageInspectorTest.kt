@@ -132,4 +132,30 @@ class ImageInspectorTest {
         assertFalse(r.gpt)
         f.delete()
     }
+
+    @Test
+    fun realFat83NamesAreRecognised() {
+        // Real mkfat images keep FAT 8.3 directory entries without dots: BOOTAA64EFI, KERNEL  ELF, INITRD  BIN.
+        val f = buildImage(
+            listOf(
+                0x4000 to "BERRYBOOT  ".toByteArray(),
+                0x4040 to "HELLO   TXT".toByteArray(),
+                0x4060 to "INITRD  BIN".toByteArray(),
+                0x4080 to "KERNEL  ELF".toByteArray(),
+                0x40A0 to "BOOTAA64EFI".toByteArray(),
+                0x8000 to "d1137be07aaa|level 1|v0.2.1-beta.23".toByteArray(),
+            ),
+        )
+        val r = ImageInspector.inspect(f)
+        assertTrue(r.valid)
+        assertEquals("arm64", r.abi)
+        assertEquals("BOOTAA64.EFI", r.bootFile)
+        assertTrue(r.hasKernel && hasInitrd(r) && r.hasHello)
+        assertEquals("d1137be07aaa", r.ident)
+        assertEquals("0.2.1-beta.23", r.semver)
+        assertEquals("0123456789ab|level 1|v0.2.1-beta.23".length, r.berryver!!.length)
+        f.delete()
+    }
+
+    private fun hasInitrd(r: ImageReport) = r.hasInitrd
 }

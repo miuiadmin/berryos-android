@@ -21,6 +21,7 @@ android {
     }
     buildFeatures { compose = true }
     lint { checkReleaseBuilds = false }
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 kotlin {

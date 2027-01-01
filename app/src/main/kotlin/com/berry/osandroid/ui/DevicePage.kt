@@ -1,6 +1,35 @@
 package com.berry.osandroid.ui
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
+import com.berry.osandroid.engine.RfbClient
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlin.math.min
+import kotlin.math.roundToInt
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -35,7 +64,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -373,8 +401,8 @@ private fun StoragePage(c: Container, engine: BerryEngine, onBack: () -> Unit, o
             Group(
                 title = L.z("引擎目录", "Engine files"),
                 note = L.z(
-                    "引擎打包后：固件位于 files/berryos/engine/firmware，串口日志位于 files/berryos/logs/${c.id}.serial.log。",
-                    "Once the engine is bundled: firmware lives in files/berryos/engine/firmware, serial logs in files/berryos/logs/${c.id}.serial.log.",
+                    "引擎与固件位于 files/berryos/engine（libs / firmware / share），串口日志位于 files/berryos/logs/${c.id}.serial.log。",
+                    "Engine payload lives in files/berryos/engine (libs / firmware / share); the serial log is files/berryos/logs/${c.id}.serial.log.",
                 ),
             ) {
                 InfoRow(Glyph.Terminal, L.z("引擎二进制", "Engine binary"), engine.engineBinaryName(c))
@@ -445,12 +473,10 @@ private fun LivePage(
 ) {
     BackHandler(onBack = onBack)
     val running = state.stage == Stage.RUNNING
+    val port = state.vncDisplay
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (running) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("BerryOS", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.headlineMedium)
-                Text(c.name, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
-            }
+        if (running && port != null) {
+            LiveScreen(c, port, onBack, onStop)
         } else {
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
@@ -467,12 +493,12 @@ private fun LivePage(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     L.z(
-                        "全屏显示需要容器处于运行中。引擎接入后，这里就是 BerryOS 的实时画面（触摸、软键盘与性能浮层在此叠加）。",
-                        "The full-screen view needs a running container. Once the engine is bundled this is the live BerryOS picture with touch, soft keys and a performance overlay.",
+                        "全屏显示需要容器处于运行中。启动引擎后，这里通过本机 VNC 实时显示 BerryOS 画面，触摸直接注入 virtio-tablet，软键盘注入 virtio-keyboard。",
+                        "The full-screen view needs a running container. Once the engine runs this shows the live BerryOS picture over loopback VNC; touch maps to virtio-tablet and the soft keys to virtio-keyboard.",
                     ),
                     color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodyMedium,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 Spacer(Modifier.height(20.dp))
@@ -481,7 +507,7 @@ private fun LivePage(
                         L.z(state.errorZh, state.errorEn ?: state.errorZh),
                         color = Color(0xFFFFDAD6),
                         style = MaterialTheme.typography.bodySmall,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.height(16.dp))
@@ -492,6 +518,223 @@ private fun LivePage(
                     }
                     FilledTonalButton(onClick = onBack, shapes = ButtonDefaults.shapes()) { Text(L.z("返回", "Back")) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -> Unit) {
+    var retry by remember { mutableIntStateOf(0) }
+    val rfb = remember(c.id, port, retry) { RfbClient("127.0.0.1", port).also { it.start() } }
+    DisposableEffect(rfb) { onDispose { rfb.stop() } }
+
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var tick by remember { mutableLongStateOf(0L) }
+    var showKb by remember { mutableStateOf(false) }
+    var kbText by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("connecting") }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(rfb) {
+        var lastGen = 0L
+        while (isActive) {
+            val sz = rfb.currentSize()
+            if (sz != null) {
+                val (w, h) = sz
+                var bmp = bitmap
+                if (bmp == null || bmp.width != w || bmp.height != h) {
+                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bitmap = bmp
+                }
+                val g = rfb.copyIfDirty(bmp, lastGen)
+                if (g != lastGen) {
+                    lastGen = g
+                    tick = g
+                }
+            }
+            status = when {
+                rfb.lastError != null && !rfb.connected -> "error"
+                rfb.connected -> "live"
+                else -> "connecting"
+            }
+            delay(33)
+        }
+    }
+
+    LaunchedEffect(showKb) {
+        if (showKb) runCatching { focusRequester.requestFocus() }
+    }
+
+    val frameTick = tick
+    val bmp = bitmap
+    val bw = bmp?.width ?: 0
+    val bh = bmp?.height ?: 0
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (bmp != null && bw > 0 && bh > 0) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(rfb, bw, bh) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            fun map(p: Offset): Pair<Int, Int> {
+                                val scale = min(size.width.toFloat() / bw, size.height.toFloat() / bh)
+                                val dw = bw * scale
+                                val dh = bh * scale
+                                val ox = (size.width - dw) / 2f
+                                val oy = (size.height - dh) / 2f
+                                val fx = ((p.x - ox) / scale).roundToInt().coerceIn(0, bw - 1)
+                                val fy = ((p.y - oy) / scale).roundToInt().coerceIn(0, bh - 1)
+                                return fx to fy
+                            }
+                            var (fx, fy) = map(down.position)
+                            rfb.pointer(1, fx, fy)
+                            down.consume()
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    val (ux, uy) = map(change.position)
+                                    rfb.pointer(0, ux, uy)
+                                    change.consume()
+                                    break
+                                }
+                                val (nx, ny) = map(change.position)
+                                if (nx != fx || ny != fy) {
+                                    fx = nx
+                                    fy = ny
+                                    rfb.pointer(1, fx, fy)
+                                }
+                                change.consume()
+                            }
+                        }
+                    },
+            ) {
+                if (frameTick >= 0 && bmp != null) {
+                    val scale = min(size.width / bw, size.height / bh)
+                    val dw = bw * scale
+                    val dh = bh * scale
+                    val ox = (size.width - dw) / 2f
+                    val oy = (size.height - dh) / 2f
+                    drawImage(
+                        image = bmp.asImageBitmap(),
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(bw, bh),
+                        dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
+                        dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+                        filterQuality = FilterQuality.Low,
+                    )
+                }
+            }
+        }
+
+        if (status == "connecting") {
+            Text(
+                L.z("正在连接画面…", "Connecting to the picture…"),
+                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        if (status == "error") {
+            Column(
+                Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlyphIcon(Glyph.Warning, tint = Color(0xFFFFDAD6), iconSize = 48.dp)
+                Text(L.z("画面连接失败", "VNC connection failed"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(rfb.lastError ?: "", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = { retry++ }, shapes = ButtonDefaults.shapes()) { Text(L.z("重试", "Retry")) }
+            }
+        }
+
+        // Top overlay: back, resolution hint, stop
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalIconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) { GlyphIcon(Glyph.Back) }
+            if (status == "live") {
+                Pill("${bw}×${bh}", Color.Black.copy(alpha = 0.55f), Color.White)
+                if (c.ramMiB > 0) Pill("${c.ramMiB} MiB", Color.Black.copy(alpha = 0.55f), Color.White.copy(alpha = 0.85f))
+            }
+            Spacer(Modifier.weight(1f))
+            FilledTonalIconButton(onClick = onStop, shapes = IconButtonDefaults.shapes()) { GlyphIcon(Glyph.Stop, iconSize = 20.dp) }
+        }
+
+        // Bottom overlay: soft keys and keyboard toggle
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showKb) {
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BasicTextField(
+                                value = kbText,
+                                onValueChange = { new ->
+                                    val old = kbText
+                                    if (new.length > old.length) {
+                                        for (i in old.length until new.length) {
+                                            val ks = RfbClient.keysymFor(new[i])
+                                            if (ks != 0) rfb.typeKey(ks)
+                                        }
+                                    } else if (new.length < old.length) {
+                                        repeat(old.length - new.length) { rfb.typeKey(RfbClient.KEY_BACKSPACE) }
+                                    }
+                                    kbText = new
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(focusRequester)
+                                    .background(MaterialTheme.colorScheme.surfaceBright, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                singleLine = true,
+                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (kbText.isEmpty()) {
+                                            Text(
+                                                L.z("键盘输入发送到 BerryOS…", "Type to send keys to BerryOS…"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 16.sp,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                            )
+                            TextButton(onClick = {
+                                rfb.typeKey(RfbClient.KEY_BACKSPACE)
+                                if (kbText.isNotEmpty()) kbText = kbText.dropLast(1)
+                            }) { Text("⌫", fontSize = 20.sp) }
+                            TextButton(onClick = {
+                                rfb.typeKey(RfbClient.KEY_RETURN)
+                                kbText = ""
+                            }) { Text("⏎", fontSize = 20.sp) }
+                            TextButton(onClick = { rfb.typeKey(RfbClient.KEY_ESCAPE) }) { Text("Esc") }
+                        }
+                    }
+                }
+            }
+            FilledTonalIconButton(onClick = { showKb = !showKb }, shapes = IconButtonDefaults.shapes()) {
+                GlyphIcon(if (showKb) Glyph.Close else Glyph.Terminal, iconSize = 20.dp)
             }
         }
     }

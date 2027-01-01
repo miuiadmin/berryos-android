@@ -74,11 +74,16 @@ object ImageInspector {
     private const val TAIL = 256
 
     private const val MARK_BOOT_AA64 = "BOOTAA64.EFI"
+    private const val MARK_BOOT_AA64_83 = "BOOTAA64EFI"
     private const val MARK_BOOT_X64 = "BOOTX64.EFI"
+    private const val MARK_BOOT_X64_83 = "BOOTX64EFI"
     private const val MARK_KERNEL = "KERNEL.ELF"
+    private const val MARK_KERNEL_83 = "KERNEL  ELF"
     private const val MARK_INITRD = "INITRD.BIN"
+    private const val MARK_INITRD_83 = "INITRD  BIN"
     private const val MARK_ROOTFS = "ROOTFS.CPI"
     private const val MARK_HELLO = "HELLO.TXT"
+    private const val MARK_HELLO_83 = "HELLO   TXT"
 
     // <ident>|level <n>|v<semver>; ident is a 12-hex commit (optionally -dirty) or "nogit".
     private val BERRYVER_RE = Regex("""([0-9A-Za-z._-]{1,40})\|level (\d+)\|v([0-9][0-9A-Za-z.+\-]{0,40})""")
@@ -120,12 +125,12 @@ object ImageInspector {
                 if (found < 6 || semver == null) {
                     val chunk = String(buf, 0, n, Charsets.ISO_8859_1)
                     val window = if (tail.isEmpty()) chunk else tail + chunk
-                    if (!hasAA64 && window.contains(MARK_BOOT_AA64)) { hasAA64 = true; found++ }
-                    if (!hasX64 && window.contains(MARK_BOOT_X64)) { hasX64 = true; found++ }
-                    if (!hasKernel && window.contains(MARK_KERNEL)) { hasKernel = true; found++ }
-                    if (!hasInitrd && window.contains(MARK_INITRD)) { hasInitrd = true; found++ }
+                    if (!hasAA64 && (window.contains(MARK_BOOT_AA64) || window.contains(MARK_BOOT_AA64_83))) { hasAA64 = true; found++ }
+                    if (!hasX64 && (window.contains(MARK_BOOT_X64) || window.contains(MARK_BOOT_X64_83))) { hasX64 = true; found++ }
+                    if (!hasKernel && (window.contains(MARK_KERNEL) || window.contains(MARK_KERNEL_83))) { hasKernel = true; found++ }
+                    if (!hasInitrd && (window.contains(MARK_INITRD) || window.contains(MARK_INITRD_83))) { hasInitrd = true; found++ }
                     if (!hasRootfs && window.contains(MARK_ROOTFS)) { hasRootfs = true; found++ }
-                    if (!hasHello && window.contains(MARK_HELLO)) { hasHello = true; found++ }
+                    if (!hasHello && (window.contains(MARK_HELLO) || window.contains(MARK_HELLO_83))) { hasHello = true; found++ }
                     if (semver == null) {
                         // Prefer the last match in the window: the rootfs archive is written late in the image.
                         val m = BERRYVER_RE.findAll(window).lastOrNull()

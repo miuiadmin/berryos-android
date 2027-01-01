@@ -149,7 +149,7 @@ private fun SetupContent(
     val ctx = LocalContext.current
     val report = pending.report
     var name by remember { mutableStateOf(defaultName(pending.displayName)) }
-    var ramMiB by remember { mutableIntStateOf(1024) }
+    var ramMiB by remember { mutableIntStateOf(512) }
     var cpus by remember { mutableIntStateOf(2) }
     var netUser by remember { mutableStateOf(true) }
     var permTick by remember { mutableIntStateOf(0) }

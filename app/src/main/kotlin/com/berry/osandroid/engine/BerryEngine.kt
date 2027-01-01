@@ -4,17 +4,24 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import com.berry.osandroid.data.Container
+import com.berry.osandroid.data.DataDisk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,6 +43,7 @@ data class RuntimeState(
     val steps: List<RuntimeStep> = emptyList(),
     val log: List<String> = emptyList(),
     val startedAt: Long? = null,
+    val vncDisplay: Int? = null,
     val errorZh: String? = null,
     val errorEn: String? = null,
 ) {
@@ -58,20 +66,26 @@ data class RuntimeState(
 }
 
 /**
- * Engine contract and (stage 1) orchestration for running a BerryOS raw image.
+ * QEMU-TCG engine for BerryOS raw images on Android.
  *
- * This slice ships the honest state machine, the verification/prepare checks and
- * the exact QEMU argument list BerryOS uses on the desktop (tools/berry/src/qemu.rs).
- * The emulator binary itself is NOT bundled yet: [findEngineBinary] returns null on a
- * stock build, so "Start engine" fails with a clear message after the checks pass.
- * When the Android QEMU port is packaged into jniLibs (see docs/engine-plan.md),
- * the same code path launches it with [qemuCommand] and pipes its output into the log.
+ * The executables ship as jniLibs (`libberry-qemu-system-aarch64.so`, `libberry-qemu-system-x86_64.so`)
+ * extracted by the package manager into the read-only nativeLibraryDir, which is the only place
+ * Android lets an app exec from. Their Termux-built shared-library closure and firmware live in
+ * assets and are extracted on first start by [EngineAssets]; `LD_LIBRARY_PATH` points QEMU at them.
+ *
+ * Command line mirrors BerryOS `tools/berry/src/qemu.rs` for arm64 (virt + AAVMF pflash, XHCI USB
+ * storage with snapshot=on, virtio gpu before ramfb, virtio tablet/keyboard, fw_cfg demo-face/rtc)
+ * and `docs/x86-shell-data.md` for x86_64 (pc + OVMF pflash, IDE disk). Display goes to a loopback
+ * VNC server (`-vnc 127.0.0.1:<display>`) that the in-app RFB client renders on the Live page.
  */
 class BerryEngine(private val ctx: Context) {
     private val _states = MutableStateFlow<Map<String, RuntimeState>>(emptyMap())
     val states: StateFlow<Map<String, RuntimeState>> = _states.asStateFlow()
 
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val processes = ConcurrentHashMap<String, Process>()
+
+    val assets = EngineAssets(ctx)
 
     fun stateOf(id: String): RuntimeState = _states.value[id] ?: RuntimeState()
 
@@ -87,39 +101,98 @@ class BerryEngine(private val ctx: Context) {
 
     fun engineBundled(c: Container): Boolean = findEngineBinary(c) != null
 
+    fun serialLogFile(id: String): File =
+        File(ctx.filesDir, "berryos/logs/${id}.serial.log").also { it.parentFile?.mkdirs() }
+
     /**
-     * QEMU command line for a BerryOS raw image, mirroring tools/berry/src/qemu.rs:
-     * UEFI pflash pair + raw disk at virtio, headless serial for logs.
-     * `fwDir` is where the ported engine keeps its firmware blobs.
+     * QEMU command line for a BerryOS raw image. `vncDisplay` is the VNC display number
+     * (loopback port 5900 + display). `-L` points at the extracted share/qemu directory.
      */
-    fun qemuCommand(c: Container, fwDir: File, logFile: File): List<String> {
-        val emu = engineBinaryName(c)
-        val common = listOf(
-            "-m", "${c.ramMiB}M",
-            "-smp", "${c.cpus}",
-            "-accel", "tcg,thread=multi",
-            "-display", "none",
-            "-monitor", "none",
-            "-serial", "file:${logFile.absolutePath}",
-            "-drive", "file=${c.imagePath},format=raw,if=virtio",
-        )
-        val machine = if (c.abi == "x86_64") {
-            listOf(
-                "-machine", "q35",
-                "-cpu", "max",
-                "-drive", "if=pflash,format=raw,readonly=on,file=${File(fwDir, "OVMF_CODE.fd").absolutePath}",
-                "-drive", "if=pflash,format=raw,file=${File(fwDir, "OVMF_VARS.fd").absolutePath}",
-            )
+    fun qemuCommand(c: Container, assets: EngineAssets, logFile: File, vncDisplay: Int, dataDisk: File?): List<String> {
+        // ProcessBuilder needs the absolute path into the read-only nativeLibraryDir; a bare name is not on PATH.
+        val emu = File(ctx.applicationInfo.nativeLibraryDir, engineBinaryName(c)).absolutePath
+        val ram = "${c.ramMiB}M"
+        val vnc = "127.0.0.1:$vncDisplay"
+        val fw = assets.firmwareDir
+        val share = assets.shareDir.absolutePath
+        return if (c.abi == "x86_64") {
+            buildList {
+                add(emu)
+                addAll(
+                    listOf(
+                        "-machine", "pc",
+                        "-accel", "tcg",
+                        "-m", ram,
+                        "-smp", "${c.cpus}",
+                        "-display", "none",
+                        "-monitor", "none",
+                        "-serial", "file:${logFile.absolutePath}",
+                        "-vnc", vnc,
+                        "-L", share,
+                    ),
+                )
+                addAll(listOf("-nic", "none"))
+                if (c.netUser) addAll(listOf("-netdev", "user,id=net0", "-device", "e1000,netdev=net0"))
+                addAll(
+                    listOf(
+                        "-drive", "if=pflash,format=raw,readonly=on,file=${File(fw, "OVMF_CODE.fd").absolutePath}",
+                        "-drive", "if=pflash,format=raw,file=${File(fw, "OVMF_VARS.fd").absolutePath}",
+                        "-drive", "if=none,id=os,format=raw,snapshot=on,file=${c.imagePath}",
+                        "-device", "ide-hd,bus=ide.0,unit=0,drive=os,bootindex=0",
+                        "-fw_cfg", "name=opt/berry/demo-face,string=off",
+                        "-fw_cfg", "name=opt/berry/rtc,string=${System.currentTimeMillis() / 1000}",
+                    ),
+                )
+            }
         } else {
-            listOf(
-                "-machine", "virt",
-                "-cpu", "max",
-                "-global", "virtio-mmio.force-legacy=false",
-                "-drive", "if=pflash,format=raw,readonly=on,file=${File(fwDir, "AAVMF_CODE.fd").absolutePath}",
-                "-drive", "if=pflash,format=raw,file=${File(fwDir, "AAVMF_VARS.fd").absolutePath}",
-            )
+            buildList {
+                add(emu)
+                addAll(
+                    listOf(
+                        "-machine", "virt",
+                        "-accel", "tcg",
+                        "-cpu", "cortex-a72",
+                        "-m", ram,
+                        "-smp", "${c.cpus}",
+                        "-display", "none",
+                        "-monitor", "none",
+                        "-serial", "file:${logFile.absolutePath}",
+                        "-vnc", vnc,
+                        "-L", share,
+                        "-global", "virtio-mmio.force-legacy=false",
+                    ),
+                )
+                addAll(listOf("-nic", "none"))
+                if (c.netUser) addAll(listOf("-netdev", "user,id=net0", "-device", "virtio-net-device,netdev=net0"))
+                addAll(
+                    listOf(
+                        "-drive", "if=pflash,format=raw,readonly=on,file=${File(fw, "AAVMF_CODE.fd").absolutePath}",
+                        "-drive", "if=pflash,format=raw,file=${File(fw, "AAVMF_VARS.fd").absolutePath}",
+                        "-drive", "if=none,id=bb,format=raw,snapshot=on,file=${c.imagePath}",
+                        "-device", "qemu-xhci",
+                        "-device", "usb-storage,drive=bb",
+                    ),
+                )
+                if (dataDisk != null) {
+                    addAll(
+                        listOf(
+                            "-drive", "if=none,id=dd,format=raw,file=${dataDisk.absolutePath},cache.writeback=off",
+                            "-device", "virtio-blk-device,drive=dd",
+                        ),
+                    )
+                }
+                addAll(
+                    listOf(
+                        "-device", "virtio-tablet-device",
+                        "-device", "virtio-keyboard-device",
+                        "-device", "virtio-gpu-device",
+                        "-device", "ramfb",
+                        "-fw_cfg", "name=opt/berry/demo-face,string=off",
+                        "-fw_cfg", "name=opt/berry/rtc,string=${System.currentTimeMillis() / 1000}",
+                    ),
+                )
+            }
         }
-        return listOf(emu) + machine + common
     }
 
     fun start(scope: CoroutineScope, c: Container) {
@@ -128,27 +201,47 @@ class BerryEngine(private val ctx: Context) {
     }
 
     fun stop(id: String) {
+        val proc = processes.remove(id)
+        if (proc != null) {
+            update(id) { it.copy(stage = Stage.STOPPING, log = it.log + stamp("stopping engine")) }
+            runCatching { proc.destroy() }
+            return
+        }
         val job = jobs.remove(id)
+        if (job != null && job.isActive) job.cancel()
         val prev = stateOf(id)
-        if (job != null && job.isActive) {
-            job.cancel()
+        if (prev.stage != Stage.OFF) {
             update(id) {
                 it.copy(
                     stage = Stage.OFF,
+                    vncDisplay = null,
                     steps = it.steps.map { s -> if (s.state == StepState.RUNNING) s.copy(state = StepState.PENDING) else s },
                     log = it.log + stamp("stopped by user"),
                     errorZh = null,
                     errorEn = null,
                 )
             }
-        } else if (prev.stage == Stage.FAILED || prev.stage == Stage.RUNNING || prev.stage == Stage.STOPPING) {
-            update(id) { it.copy(stage = Stage.OFF, log = it.log + stamp("reset")) }
         }
     }
 
     fun forget(id: String) {
+        processes.remove(id)?.let { runCatching { it.destroy() } }
         jobs.remove(id)?.cancel()
-        _states.value = _states.value - id
+        _states.update { it - id }
+    }
+
+    private fun pickVncDisplay(): Int {
+        for (i in 0 until 100) {
+            val free = runCatching {
+                ServerSocket().use { s ->
+                    s.reuseAddress = true
+                    s.bind(InetSocketAddress("127.0.0.1", 5900 + i))
+                    true
+                }
+            }.getOrDefault(false)
+            if (free) return i
+        }
+        return 0
     }
 
     private suspend fun runStart(c: Container) {
@@ -156,15 +249,18 @@ class BerryEngine(private val ctx: Context) {
             RuntimeStep("校验镜像完整性", "Verify image"),
             RuntimeStep("准备虚拟设备", "Prepare virtual devices"),
             RuntimeStep("分配内存与处理器", "Allocate memory and CPUs"),
+            RuntimeStep("准备引擎与固件", "Prepare engine and firmware"),
             RuntimeStep("启动引擎", "Start engine"),
         )
         val started = System.currentTimeMillis()
-        _states.value = _states.value + (c.id to RuntimeState(
-            stage = Stage.VERIFYING,
-            steps = steps.mark(0),
-            log = listOf(stamp("start ${c.name} (${c.edition}, ${c.abi}, ${c.versionLabelSafe()})")),
-            startedAt = started,
-        ))
+        _states.update {
+            it + (c.id to RuntimeState(
+                stage = Stage.VERIFYING,
+                steps = steps.mark(0),
+                log = listOf(stamp("start ${c.name} (${c.edition}, ${c.abi}, ${c.versionLabelSafe()})")),
+                startedAt = started,
+            ))
+        }
 
         // Step 0 — verify the image on disk.
         val t0 = System.currentTimeMillis()
@@ -176,12 +272,12 @@ class BerryEngine(private val ctx: Context) {
             else -> null
         }
         if (verifyError != null) return fail(c, steps, 0, t0, verifyError.first, verifyError.second)
-        delay(180)
+        delay(120)
         appendLog(c.id, stamp("image ok: ${c.sizeBytes} bytes sha256 ${c.sha256.take(16)}…"))
         stepDone(c.id, 0, System.currentTimeMillis() - t0)
 
         // Step 1 — look at the device interfaces the container will use.
-        _states.value = _states.value + (c.id to stateOf(c.id).copy(stage = Stage.PREPARING, steps = stateOf(c.id).steps.mark(1)))
+        _states.update { it + (c.id to stateOf(c.id).copy(stage = Stage.PREPARING, steps = stateOf(c.id).steps.mark(1))) }
         val t1 = System.currentTimeMillis()
         val perms = listOf(
             "android.permission.CAMERA" to "camera",
@@ -191,12 +287,12 @@ class BerryEngine(private val ctx: Context) {
             val granted = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
             "${n}=${if (granted) "granted" else "not granted"}"
         }
-        delay(180)
+        delay(120)
         appendLog(c.id, stamp("device interfaces: ${perms.joinToString(" ")}"))
         stepDone(c.id, 1, System.currentTimeMillis() - t1)
 
         // Step 2 — host memory & CPU headroom, then build the exact command line.
-        _states.value = _states.value + (c.id to stateOf(c.id).copy(stage = Stage.STARTING, steps = stateOf(c.id).steps.mark(2)))
+        _states.update { it + (c.id to stateOf(c.id).copy(stage = Stage.STARTING, steps = stateOf(c.id).steps.mark(2))) }
         val t2 = System.currentTimeMillis()
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mem = ActivityManager.MemoryInfo()
@@ -205,70 +301,145 @@ class BerryEngine(private val ctx: Context) {
         if (mem.availMem < ramBytes && mem.availMem < mem.totalMem / 2) {
             return fail(c, steps, 2, t2, "可用内存不足（需要 ${c.ramMiB} MiB）", "not enough free memory (${c.ramMiB} MiB requested)")
         }
-        val fwDir = File(ctx.filesDir, "engine/firmware").also { it.mkdirs() }
-        val serial = File(ctx.filesDir, "berryos/logs/${c.id}.serial.log").also { it.parentFile?.mkdirs() }
-        val cmd = qemuCommand(c, fwDir, serial)
-        delay(160)
+        val logFile = serialLogFile(c.id)
+        val vncDisplay = pickVncDisplay()
+        val dataDisk = if (c.abi == "x86_64") null else DataDisk.ensure(ctx, c.id)
+        if (dataDisk != null) appendLog(c.id, stamp("data disk ready: ${dataDisk.absolutePath} (${DataDisk.MIB} MiB FAT16)"))
+        val cmd = qemuCommand(c, assets, logFile, vncDisplay, dataDisk)
+        delay(100)
         appendLog(c.id, stamp("$ ${cmd.joinToString(" ")}"))
         stepDone(c.id, 2, System.currentTimeMillis() - t2)
 
-        // Step 3 — the engine binary.
-        _states.value = _states.value + (c.id to stateOf(c.id).copy(stage = Stage.STARTING, steps = stateOf(c.id).steps.mark(3)))
+        // Step 3 — extract the bundled engine payload (first run only).
+        _states.update { it + (c.id to stateOf(c.id).copy(stage = Stage.STARTING, steps = stateOf(c.id).steps.mark(3))) }
         val t3 = System.currentTimeMillis()
-        val bin = findEngineBinary(c)
-        if (bin == null) {
-            appendLog(c.id, stamp("engine binary not found: ${engineBinaryName(c)}"))
-            appendLog(c.id, stamp("image verified and kept; UI is ready, the emulator port is the next milestone"))
+        try {
+            assets.ensureExtracted { count, name ->
+                if (count > 0 && (count % 25 == 0 || name.endsWith(".fd"))) {
+                    appendLog(c.id, stamp("extract engine files: $count ($name)"))
+                }
+            }
+        } catch (e: Exception) {
+            return fail(c, steps, 3, t3, "释放引擎文件失败：${e.message ?: e.javaClass.simpleName}", "could not extract engine files: ${e.message ?: e.javaClass.simpleName}")
+        }
+        appendLog(c.id, stamp("engine files ready: ${assets.root.absolutePath}"))
+        stepDone(c.id, 3, System.currentTimeMillis() - t3)
+
+        // Step 4 — launch QEMU.
+        _states.update { it + (c.id to stateOf(c.id).copy(stage = Stage.STARTING, steps = stateOf(c.id).steps.mark(4))) }
+        val t4 = System.currentTimeMillis()
+        if (findEngineBinary(c) == null) {
             return fail(
-                c, steps, 3, t3,
-                "引擎内核尚未打包进本版本：镜像已通过校验并保存在设备上，界面与容器管理可用；下一步将 QEMU 引擎与设备桥接打包（见 docs/engine-plan.md）。",
-                "The engine core is not bundled yet: the image passed verification and stays on this device. UI and container management work; bundling the QEMU engine and device bridges is the next milestone (see docs/engine-plan.md).",
+                c, steps, 4, t4,
+                "引擎二进制缺失：${engineBinaryName(c)}",
+                "engine binary missing: ${engineBinaryName(c)}",
             )
         }
         try {
-            val proc = ProcessBuilder(cmd)
-                .directory(fwDir)
+            val pb = ProcessBuilder(cmd)
+                .directory(assets.root)
                 .redirectErrorStream(true)
-                .start()
-            stepDone(c.id, 3, System.currentTimeMillis() - t3)
-            _states.value = _states.value + (c.id to stateOf(c.id).copy(stage = Stage.RUNNING))
-            appendLog(c.id, stamp("engine process running"))
-            withContext(Dispatchers.IO) {
-                proc.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line -> appendLog(c.id, line) }
-                }
+            pb.environment()["LD_LIBRARY_PATH"] = assets.libsDir.absolutePath
+            pb.environment()["HOME"] = ctx.filesDir.absolutePath
+            pb.environment()["TMPDIR"] = ctx.cacheDir.absolutePath
+            val proc = pb.start()
+            processes[c.id] = proc
+            if (!currentCoroutineContext().isActive) {
+                runCatching { proc.destroy() }
+                processes.remove(c.id)
+                return
             }
-            val code = proc.waitFor()
+            stepDone(c.id, 4, System.currentTimeMillis() - t4)
             update(c.id) {
                 it.copy(
-                    stage = Stage.OFF,
-                    log = it.log + stamp("engine exited with code $code"),
+                    stage = Stage.RUNNING,
+                    vncDisplay = 5900 + vncDisplay,
+                    steps = it.steps.map { s -> if (s.state == StepState.RUNNING || s.state == StepState.PENDING) s.copy(state = StepState.DONE) else s },
                 )
             }
+            appendLog(c.id, stamp("engine running, VNC 127.0.0.1:${5900 + vncDisplay}, serial ${logFile.absolutePath}"))
+            coroutineScope {
+                val outJob = launch(Dispatchers.IO) {
+                    runCatching {
+                        proc.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { line ->
+                                if (line.isNotBlank()) appendLog(c.id, "qemu: ${line.take(240)}")
+                            }
+                        }
+                    }
+                }
+                val serialJob = launch(Dispatchers.IO) { tailSerial(c.id, logFile) }
+                val code = withContext(Dispatchers.IO) { proc.waitFor() }
+                outJob.cancel()
+                serialJob.cancel()
+                processes.remove(c.id)
+                update(c.id) {
+                    it.copy(
+                        stage = Stage.OFF,
+                        vncDisplay = null,
+                        log = it.log + stamp("engine exited with code $code"),
+                    )
+                }
+            }
         } catch (e: Exception) {
-            fail(c, steps, 3, t3, "无法启动引擎：${e.message ?: e.javaClass.simpleName}", "could not start the engine: ${e.message ?: e.javaClass.simpleName}")
+            fail(c, steps, 4, t4, "无法启动引擎：${e.message ?: e.javaClass.simpleName}", "could not start the engine: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** Follows the QEMU serial log file and mirrors guest console lines into the in-app log. */
+    private suspend fun tailSerial(id: String, file: File) {
+        var offset = 0L
+        val pending = StringBuilder()
+        while (currentCoroutineContext().isActive) {
+            val text = runCatching {
+                if (!file.isFile) return@runCatching null
+                val len = file.length()
+                if (len <= offset) return@runCatching null
+                RandomAccessFile(file, "r").use { raf ->
+                    raf.seek(offset)
+                    val buf = ByteArray((len - offset).coerceAtMost(65536).toInt())
+                    val n = raf.read(buf)
+                    if (n > 0) {
+                        offset += n
+                        String(buf, 0, n, Charsets.UTF_8)
+                    } else null
+                }
+            }.getOrNull()
+            if (text != null) {
+                pending.append(text)
+                val parts = pending.toString().split("\n")
+                val complete = parts.dropLast(1)
+                pending.setLength(0)
+                pending.append(parts.last())
+                val lines = complete
+                    .map { it.trimEnd('\r').trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { "serial: ${it.take(240)}" }
+                if (lines.isNotEmpty()) appendLogs(id, lines)
+            }
+            delay(350)
         }
     }
 
     private fun fail(c: Container, steps: List<RuntimeStep>, index: Int, stepStart: Long, zh: String, en: String) {
         val elapsed = System.currentTimeMillis() - stepStart
-        val next = steps.mapIndexed { i, s ->
+        val next = stateOf(c.id).steps.ifEmpty { steps }.mapIndexed { i, s ->
             when {
                 i == index -> s.copy(state = StepState.FAILED, ms = elapsed)
-                i > index -> s
-                else -> {
-                    val cur = stateOf(c.id).steps.getOrNull(i) ?: s
-                    if (cur.state == StepState.DONE) cur else cur.copy(state = StepState.DONE)
-                }
+                i > index -> s.copy(state = StepState.PENDING, ms = null)
+                else -> if (s.state == StepState.DONE) s else s.copy(state = StepState.DONE)
             }
         }
-        _states.value = _states.value + (c.id to stateOf(c.id).copy(
-            stage = Stage.FAILED,
-            steps = next,
-            errorZh = zh,
-            errorEn = en,
-            log = stateOf(c.id).log + stamp("failed: $en"),
-        ))
+        update(c.id) {
+            it.copy(
+                stage = Stage.FAILED,
+                vncDisplay = null,
+                steps = next,
+                errorZh = zh,
+                errorEn = en,
+                log = it.log + stamp("failed: $en"),
+            )
+        }
     }
 
     private fun stepDone(id: String, index: Int, ms: Long) {
@@ -283,14 +454,14 @@ class BerryEngine(private val ctx: Context) {
         }
     }
 
-    private fun appendLog(id: String, line: String) {
-        update(id) { it.copy(log = (it.log + line).takeLast(400)) }
+    private fun appendLog(id: String, line: String) = appendLogs(id, listOf(line))
+
+    private fun appendLogs(id: String, lines: List<String>) {
+        update(id) { it.copy(log = (it.log + lines).takeLast(500)) }
     }
 
     private fun update(id: String, change: (RuntimeState) -> RuntimeState) {
-        val cur = _states.value
-        val st = cur[id] ?: RuntimeState()
-        _states.value = cur + (id to change(st))
+        _states.update { cur -> cur + (id to change(cur[id] ?: RuntimeState())) }
     }
 
     private fun List<RuntimeStep>.mark(index: Int): List<RuntimeStep> = mapIndexed { i, s ->

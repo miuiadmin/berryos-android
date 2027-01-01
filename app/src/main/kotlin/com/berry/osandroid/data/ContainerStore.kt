@@ -169,7 +169,7 @@ class ContainerStore(private val ctx: Context) {
         ident = o.optString("ident").takeIf { o.has("ident") && !o.isNull("ident") },
         level = o.optInt("level", -1).takeIf { o.has("level") && !o.isNull("level") && it >= 0 },
         valid = o.optBoolean("valid", true),
-        ramMiB = o.optInt("ramMiB", 1024),
+        ramMiB = o.optInt("ramMiB", 512),
         cpus = o.optInt("cpus", 2),
         accel = o.optString("accel", "tcg"),
         netUser = o.optBoolean("netUser", true),
