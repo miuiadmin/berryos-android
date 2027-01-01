@@ -92,6 +92,8 @@ class BerryEngine(private val ctx: Context) {
 
     fun stateOf(id: String): RuntimeState = _states.value[id] ?: RuntimeState()
 
+    fun hasActiveWork(): Boolean = processes.isNotEmpty() || jobs.values.any { it.isActive }
+
     /** Names of the engine binaries looked up in the APK's native library directory. */
     fun engineBinaryName(c: Container): String =
         if (c.abi == "x86_64") "libberry-qemu-system-x86_64.so" else "libberry-qemu-system-aarch64.so"
@@ -227,7 +229,7 @@ class BerryEngine(private val ctx: Context) {
                 )
             }
         }
-        if (running.isEmpty()) EngineService.stop(ctx)
+        if (running.isEmpty()) EngineService.stopIfIdle(ctx)
     }
 
     fun stop(id: String) {
@@ -258,7 +260,7 @@ class BerryEngine(private val ctx: Context) {
         processes.remove(id)?.let { runCatching { it.destroy() } }
         jobs.remove(id)?.cancel()
         _states.update { it - id }
-        if (processes.isEmpty()) EngineService.stop(ctx)
+        if (processes.isEmpty()) EngineService.stopIfIdle(ctx)
     }
 
     private fun pickVncDisplay(): Int {
@@ -412,7 +414,7 @@ class BerryEngine(private val ctx: Context) {
                         log = it.log + stamp("engine exited with code $code"),
                     )
                 }
-                if (processes.isEmpty()) EngineService.stop(ctx)
+                if (processes.isEmpty()) EngineService.stopIfIdle(ctx)
             }
         } catch (e: Exception) {
             fail(c, steps, 4, t4, "无法启动引擎：${e.message ?: e.javaClass.simpleName}", "could not start the engine: ${e.message ?: e.javaClass.simpleName}")

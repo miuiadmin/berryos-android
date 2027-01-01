@@ -1,6 +1,7 @@
 package com.berry.osandroid.data
 
 import android.content.Context
+import com.berry.osandroid.EngineService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,24 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
 
     private val jobs = ConcurrentHashMap<String, Job>()
     private val pendings = ConcurrentHashMap<String, PendingImport>()
+    private var lastNotify = 0L
+
+    init {
+        // Remove interrupted .part files and downloaded images that never became containers.
+        Thread({
+            runCatching {
+                val keep = store.containers.value.map { java.io.File(it.imagePath).absolutePath }.toSet()
+                store.imagesDir.listFiles()?.forEach { f ->
+                    when {
+                        f.name.endsWith(".part") -> f.delete()
+                        f.name.startsWith("dl-") && f.name.endsWith(".img") && f.absolutePath !in keep -> f.delete()
+                    }
+                }
+            }
+        }, "berry-dl-cleanup").start()
+    }
+
+    fun hasActive(): Boolean = _states.value.values.any { it.active }
 
     fun stateOf(id: String): DownloadState? = _states.value[id]
 
@@ -58,8 +77,13 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
 
     fun start(image: RemoteImage) {
         if (jobs[image.id]?.isActive == true) return
-        update(DownloadState(image = image, stage = DownloadStage.DOWNLOADING, total = image.sizeBytes))
+        update(DownloadState(image = image, stage = DownloadStage.DOWNLOADING, total = image.sizeBytes), force = true)
+        runCatching { EngineService.start(ctx) }
         jobs[image.id] = scope.launch { run(image) }
+    }
+
+    fun cancelAll() {
+        jobs.keys.toList().forEach { cancel(it) }
     }
 
     fun cancel(id: String) {
@@ -71,12 +95,16 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
         jobs.remove(id)?.cancel()
         pendings.remove(id)?.let { store.discardImage(it.file) }
         _states.update { it - id }
+        EngineService.notifyUpdate(ctx)
+        EngineService.stopIfIdle(ctx)
     }
 
     /** Called after the wizard created a container: keep/consume the file, drop the download entry. */
     fun consume(id: String) {
         pendings.remove(id)
         _states.update { it - id }
+        EngineService.notifyUpdate(ctx)
+        EngineService.stopIfIdle(ctx)
     }
 
     /** Forgets a finished/failed entry without deleting a file already handed over. */
@@ -86,8 +114,18 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
         _states.update { it - id }
     }
 
-    private fun update(st: DownloadState) {
+    private fun update(st: DownloadState, force: Boolean = false) {
         _states.update { it + (st.image.id to st) }
+        val now = System.currentTimeMillis()
+        if (force || now - lastNotify >= 1000) {
+            lastNotify = now
+            EngineService.notifyUpdate(ctx)
+        }
+    }
+
+    private fun finish(id: String) {
+        EngineService.notifyUpdate(ctx)
+        EngineService.stopIfIdle(ctx)
     }
 
     private suspend fun run(image: RemoteImage) {
@@ -162,7 +200,9 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
                         errorZh = "镜像校验未通过：$problems",
                         errorEn = "image verification failed: $problems",
                     ),
+                    force = true,
                 )
+                finish(image.id)
                 return
             }
             val pending = PendingImport(
@@ -173,10 +213,12 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
                 report = report,
             )
             pendings[pending.id] = pending
-            update(DownloadState(image, DownloadStage.DONE, bytes = file.length(), total = file.length(), pending = pending))
+            update(DownloadState(image, DownloadStage.DONE, bytes = file.length(), total = file.length(), pending = pending), force = true)
+            finish(image.id)
         } catch (e: CancellationException) {
             part.delete()
-            update(DownloadState(image, DownloadStage.CANCELLED))
+            update(DownloadState(image, DownloadStage.CANCELLED), force = true)
+            finish(image.id)
             throw e
         } catch (e: Exception) {
             part.delete()
@@ -188,7 +230,9 @@ class DownloadManager(private val ctx: Context, private val store: ContainerStor
                     errorZh = "下载失败：$msg",
                     errorEn = "download failed: $msg",
                 ),
+                force = true,
             )
+            finish(image.id)
         }
     }
 }

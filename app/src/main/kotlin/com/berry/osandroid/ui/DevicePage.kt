@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import com.berry.osandroid.R
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
+import com.berry.osandroid.data.DataDisk
 import com.berry.osandroid.data.formatDateTime
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.engine.RfbClient
@@ -524,7 +525,6 @@ private fun StoragePage(c: Container, engine: BerryEngine, active: Boolean, onBa
                 info(R.drawable.ic_info, L.z("版本", "Version"), "v${c.semver ?: "?"} · ${L.z("等级", "level")} ${c.level ?: "?"}")
                 info(R.drawable.ic_bolt, L.z("构建标识", "Build stamp"), c.ident ?: L.z("未知", "unknown"))
                 info(R.drawable.ic_lock, "SHA-256", c.sha256)
-                if (c.abi != "x86_64") info(R.drawable.ic_storage, L.z("桌面数据盘", "Data disk"), L.z("16 MiB FAT16 · 随容器持久化", "16 MiB FAT16 · persists with the container"))
             }
             Group(
                 L.z("引擎文件", "Engine files"),
@@ -535,6 +535,43 @@ private fun StoragePage(c: Container, engine: BerryEngine, active: Boolean, onBa
             ) {
                 info(R.drawable.ic_terminal, L.z("引擎二进制", "Engine binary"), engine.engineBinaryName(c))
                 info(R.drawable.ic_check_circle, L.z("打包状态", "Bundled"), if (engine.engineBundled(c)) L.z("已打包", "yes") else L.z("未打包", "no"))
+            }
+            if (c.abi != "x86_64") {
+                val dataFile = remember(c.id) { DataDisk.fileFor(ctx, c.id) }
+                var diskTick by remember { mutableIntStateOf(0) }
+                val exists = remember(c.id, diskTick) { dataFile.isFile }
+                var askReset by remember { mutableStateOf(false) }
+                if (askReset) {
+                    Sure(
+                        L.z("重置桌面数据盘？", "Reset the desktop data disk?"),
+                        L.z(
+                            "上面的桌面布局和容器里保存的用户数据会被清空，下次启动时自动重建 16 MiB FAT16 数据盘。",
+                            "Desktop layout and user data on the disk are erased; a fresh 16 MiB FAT16 disk is created on next start.",
+                        ),
+                        L.z("重置", "Reset"),
+                        danger = true,
+                        close = { askReset = false },
+                    ) {
+                        dataFile.delete()
+                        diskTick++
+                        askReset = false
+                    }
+                }
+                Group(
+                    L.z("桌面数据盘", "Desktop data disk"),
+                    L.z("launcher 需要它接收输入与保存布局；随容器持久化。", "The launcher needs it for input and layout; persists with the container."),
+                ) {
+                    info(
+                        R.drawable.ic_storage, L.z("状态", "Status"),
+                        if (exists) L.z("${formatBytes(dataFile.length())} · 已创建", "${formatBytes(dataFile.length())} · present")
+                        else L.z("下次启动时创建", "created on next start"),
+                    )
+                    tap(
+                        R.drawable.ic_refresh, L.z("重置桌面数据盘", "Reset data disk"),
+                        if (active) L.z("容器运行中，先停止再重置", "Stop the container before resetting") else L.z("清空桌面布局与容器内用户数据", "Erase desktop layout and user data"),
+                        enabled = !active, danger = true, onClick = { askReset = true },
+                    )
+                }
             }
             Group(L.z("宿主机", "Host device")) {
                 info(R.drawable.ic_storage, L.z("可用空间", "Free space"), "${formatBytes(disk.second)} / ${formatBytes(disk.first)}")
@@ -694,7 +731,27 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
     var showKb by remember { mutableStateOf(false) }
     var kbText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("connecting") }
+    var fps by remember { mutableIntStateOf(0) }
+    var landscape by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    val activity = context as? android.app.Activity
+    val originalOrientation = remember { activity?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    DisposableEffect(Unit) {
+        val controller = activity?.window?.insetsController
+        runCatching {
+            controller?.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(android.view.WindowInsets.Type.systemBars())
+        }
+        onDispose {
+            runCatching { controller?.show(android.view.WindowInsets.Type.systemBars()) }
+            runCatching {
+                if (activity?.requestedOrientation != originalOrientation) {
+                    activity?.requestedOrientation = originalOrientation
+                }
+            }
+        }
+    }
     val s = MaterialTheme.colorScheme
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
@@ -704,6 +761,8 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
 
     LaunchedEffect(rfb) {
         var lastGen = 0L
+        var frames = 0
+        var windowStart = System.currentTimeMillis()
         while (isActive) {
             val sz = rfb.currentSize()
             if (sz != null) {
@@ -714,7 +773,13 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                     bitmap = bmp
                 }
                 val g = rfb.copyIfDirty(bmp, lastGen)
-                if (g != lastGen) { lastGen = g; tick = g }
+                if (g != lastGen) { lastGen = g; tick = g; frames++ }
+            }
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - windowStart >= 1000) {
+                fps = frames
+                frames = 0
+                windowStart = nowMs
             }
             status = when {
                 rfb.lastError != null && !rfb.connected -> "error"
@@ -851,7 +916,7 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                     )
                     Text(
                         when {
-                            status == "live" && bw > 0 -> "${bw}×${bh} · ${c.ramMiB} MiB"
+                            status == "live" && bw > 0 -> "${bw}×${bh} · ${fps} fps"
                             status == "error" -> L.z("连接失败", "Disconnected")
                             else -> L.z("正在连接", "Connecting")
                         },
@@ -929,11 +994,23 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                     }
                 }
             }
-            if (status == "live") {
-                LiveButton(
-                    if (showKb) R.drawable.ic_close else R.drawable.ic_keyboard,
-                    L.z("键盘", "Keyboard"),
-                ) { showKb = !showKb }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveButton(R.drawable.ic_screen_rotation, L.z("旋转", "Rotate")) {
+                    landscape = !landscape
+                    runCatching {
+                        activity?.requestedOrientation = if (landscape) {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
+                    }
+                }
+                if (status == "live") {
+                    LiveButton(
+                        if (showKb) R.drawable.ic_close else R.drawable.ic_keyboard,
+                        L.z("键盘", "Keyboard"),
+                    ) { showKb = !showKb }
+                }
             }
         }
     }
