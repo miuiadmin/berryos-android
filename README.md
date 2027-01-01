@@ -1,6 +1,6 @@
 # BerryOS for Android
 
-在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面采用 Material 3 Expressive（Compose），布局形态参考 Droidmony，但未复用其代码（Droidmony 为 AGPL-3.0，本项目独立实现）。
+在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面完全采用 Droidmony 的 Material 3 Expressive 设计系统（默认 shapes/typography、Emphasized 字形、SegmentedListItem 分组行、36dp 卡片、ShortNavigationBar 双标签、分步向导、Material Symbols 图标）；Droidmony 为 AGPL-3.0，本项目独立实现并保留其版权声明。
 
 ## 现在能做什么
 
@@ -25,17 +25,13 @@
 
 在 Android 15 模拟器（arm64）上实际运行的截图：
 
-| 容器主页（中文） | 导入后的创建容器向导 |
+| 容器主页（卡片 / FAB / ShortNavigationBar） | 导入与创建向导（6 步，波浪进度条） |
 | --- | --- |
-| ![home](docs/screenshots/home-zh.png) | ![setup](docs/screenshots/setup.png) |
+| ![home](docs/screenshots/home.png) | ![setup](docs/screenshots/setup.png) |
 
-| 设备详情 | 启动步骤与如实失败状态 |
+| 设备详情（状态卡 + 分组圆角列表） | 设置标签页（连接式选项 + 开关） |
 | --- | --- |
-| ![device](docs/screenshots/device.png) | ![failed](docs/screenshots/failed.png) |
-
-| 设置（深色 + 动态取色） |
-| --- |
-| ![settings](docs/screenshots/settings-dark.png) |
+| ![device](docs/screenshots/device.png) | ![settings](docs/screenshots/settings.png) |
 
 真机式的实时画面上：内嵌 QEMU 启动真实 `berryos-0.2.1-beta.23-desktop-arm64.img`（Android 15 arm64 模拟器实测）：
 

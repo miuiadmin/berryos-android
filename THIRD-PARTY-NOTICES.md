@@ -8,6 +8,7 @@ BerryOS for Android bundles a QEMU emulator engine and UEFI firmware to boot Ber
 | EDK2 / AAVMF / OVMF firmware (`AAVMF_CODE/VARS.fd`, `OVMF_CODE/VARS.fd`) | edk2 2024-09 prebuilt | BSD-2-Clause-Patent | https://github.com/tianocore/edk2 |
 | Termux runtime libraries (69 `.so`) | see `app/src/main/assets/licenses/TERMUX-COMPONENTS.txt` (96 packages) | assorted (LGPL-2.1+, MIT, BSD…) | https://github.com/termux/termux-packages |
 | AndroidX / Jetpack Compose / Material 3 / Kotlin | see `app/build.gradle.kts` | Apache-2.0 | https://developer.android.com/jetpack/androidx , https://kotlinlang.org |
+| Material Symbols icons (`res/drawable/ic_*.xml`) | Material Symbols | Apache-2.0 | https://fonts.google.com/icons |
 
 ## Where the payload comes from
 

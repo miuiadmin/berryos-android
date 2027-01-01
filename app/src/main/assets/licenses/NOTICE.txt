@@ -31,4 +31,9 @@ BerryOS raw disk images on Android.
 4. AndroidX / Jetpack Compose / Kotlin — Apache License 2.0
    https://developer.android.com/jetpack/androidx · https://kotlinlang.org
 
+5. Material Symbols icons — Apache License 2.0
+   https://fonts.google.com/icons
+
+UI layout and interaction follow Droidmony (https://github.com/NarYuki/Droidmony, AGPL-3.0).
+
 BerryOS for Android itself is distributed under the terms of its repository.
