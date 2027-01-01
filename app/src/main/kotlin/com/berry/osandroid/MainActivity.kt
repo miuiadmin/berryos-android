@@ -42,11 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
+import com.berry.osandroid.data.DownloadManager
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.ui.AppState
 import com.berry.osandroid.ui.BerryTheme
 import com.berry.osandroid.ui.ContainersPage
 import com.berry.osandroid.ui.DevicePage
+import com.berry.osandroid.ui.DownloadPage
 import com.berry.osandroid.ui.ImportSetupPage
 import com.berry.osandroid.ui.SettingsScreen
 import com.berry.osandroid.ui.Sign
@@ -54,6 +56,7 @@ import com.berry.osandroid.ui.Sign
 sealed interface Route {
     data object Home : Route
     data class Import(val uri: Uri, val displayName: String) : Route
+    data class DownloadSetup(val downloadId: String) : Route
     data class Device(val id: String, val page: String = "") : Route
 }
 
@@ -61,12 +64,14 @@ sealed interface Route {
 private fun Route.stateKey(): String = when (this) {
     Route.Home -> "home"
     is Route.Import -> "import:$uri"
+    is Route.DownloadSetup -> "download-setup:$downloadId"
     is Route.Device -> "device:$id" + if (page.isNotEmpty()) "/$page" else ""
 }
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ContainerStore
     private lateinit var engine: BerryEngine
+    private lateinit var downloads: DownloadManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +80,7 @@ class MainActivity : ComponentActivity() {
         val app = application as BerryApplication
         store = app.store
         engine = app.engine
+        downloads = app.downloads
 
         setContent {
             BerryTheme {
@@ -124,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
         // A pushed page takes back first; inside the Settings tab, back returns to the Containers tab.
         BackHandler(enabled = stack.size > 1) { pop() }
-        BackHandler(enabled = stack.size == 1 && tab == 1) { tab = 0 }
+        BackHandler(enabled = stack.size == 1 && tab != 0) { tab = 0 }
 
         val startContainer: (Container) -> Unit = { c ->
             engine.start(c)
@@ -156,9 +162,11 @@ class MainActivity : ComponentActivity() {
                         setTab = { tab = it },
                         containers = containers,
                         engine = engine,
+                        downloads = downloads,
                         onImport = { picker.launch(arrayOf("*/*")) },
                         onOpen = { c -> push(Route.Device(c.id)) },
                         onShow = { c -> push(Route.Device(c.id, "live")) },
+                        onReview = { id -> push(Route.DownloadSetup(id)) },
                         startContainer = startContainer,
                         stopContainer = stopContainer,
                     )
@@ -173,6 +181,29 @@ class MainActivity : ComponentActivity() {
                             push(Route.Device(c.id))
                         },
                     )
+                    is Route.DownloadSetup -> {
+                        val pending = downloads.pendingOf(route.downloadId)
+                        if (pending == null) {
+                            LaunchedEffect(route) { if (stack.lastOrNull() == route) pop() }
+                        } else {
+                            ImportSetupPage(
+                                uri = null,
+                                displayName = pending.displayName,
+                                store = store,
+                                engine = engine,
+                                preloaded = pending,
+                                onCancel = {
+                                    downloads.discard(route.downloadId)
+                                    pop()
+                                },
+                                onCreated = { c ->
+                                    downloads.consume(route.downloadId)
+                                    pop()
+                                    push(Route.Device(c.id))
+                                },
+                            )
+                        }
+                    }
                     is Route.Device -> {
                         val c = containers.firstOrNull { it.id == route.id }
                         if (c == null) {
@@ -202,9 +233,11 @@ class MainActivity : ComponentActivity() {
         setTab: (Int) -> Unit,
         containers: List<Container>,
         engine: BerryEngine,
+        downloads: DownloadManager,
         onImport: () -> Unit,
         onOpen: (Container) -> Unit,
         onShow: (Container) -> Unit,
+        onReview: (String) -> Unit,
         startContainer: (Container) -> Unit,
         stopContainer: (Container) -> Unit,
     ) {
@@ -220,8 +253,8 @@ class MainActivity : ComponentActivity() {
                 label = "tab",
             ) { k ->
                 hold.SaveableStateProvider(k) {
-                    if (k == 0) {
-                        ContainersPage(
+                    when (k) {
+                        0 -> ContainersPage(
                             containers = containers,
                             engine = engine,
                             onOpen = onOpen,
@@ -229,9 +262,10 @@ class MainActivity : ComponentActivity() {
                             onStart = startContainer,
                             onStop = stopContainer,
                             onShow = onShow,
+                            onDownload = { setTab(1) },
                         )
-                    } else {
-                        SettingsScreen()
+                        1 -> DownloadPage(downloads = downloads, onReview = onReview)
+                        else -> SettingsScreen()
                     }
                 }
             }
@@ -245,6 +279,12 @@ class MainActivity : ComponentActivity() {
                 ShortNavigationBarItem(
                     tab == 1,
                     { setTab(1) },
+                    { Sign(R.drawable.ic_download, L2("下载", "Download")) },
+                    { Text(L2("下载", "Download")) },
+                )
+                ShortNavigationBarItem(
+                    tab == 2,
+                    { setTab(2) },
                     { Sign(R.drawable.ic_settings, L2("设置", "Settings")) },
                     { Text(L2("设置", "Settings")) },
                 )

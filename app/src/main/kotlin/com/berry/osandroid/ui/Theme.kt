@@ -30,6 +30,7 @@ object AppState {
     private const val PREFS = "berryos"
     var darkMode by mutableStateOf(DarkMode.SYSTEM)
     var dynamicColor by mutableStateOf(true)
+    var gitlabProject by mutableStateOf("")
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -37,6 +38,7 @@ object AppState {
         val p = prefs(ctx)
         darkMode = DarkMode.entries.firstOrNull { it.key == p.getString("dark", "system") } ?: DarkMode.SYSTEM
         dynamicColor = p.getBoolean("dynamic", true)
+        gitlabProject = p.getString("gitlab_project", "") ?: ""
         val code = p.getString("lang", null)
         L.lang = when (code) {
             "zh" -> Lang.ZH
@@ -58,6 +60,11 @@ object AppState {
     fun setLang(ctx: Context, v: Lang) {
         L.lang = v
         prefs(ctx).edit().putString("lang", if (v == Lang.ZH) "zh" else "en").apply()
+    }
+
+    fun setGitlabProject(ctx: Context, v: String) {
+        gitlabProject = v.trim()
+        prefs(ctx).edit().putString("gitlab_project", gitlabProject).apply()
     }
 }
 

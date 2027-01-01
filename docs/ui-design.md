@@ -19,10 +19,23 @@
 
 ### 主页（双标签，`MainActivity.Tabs`）
 - 底部 `ShortNavigationBar`：容器 / 设置（设置是同一 Activity 的第二个标签页，不是独立设置页）。
+- 下载标签（中间）：在线下载页 `DownloadPage`（见下）。
 - 容器标签：`Page(large = true)` 大标题“容器”+ 数量副标题；`SmallExtendedFloatingActionButton`（首页顶部时展开“导入”）；自适应网格 `GridCells.Adaptive(340.dp)`，间距 12dp。
   - 空状态 `Nothing`：36dp 卡片 + `Art(ic_phone_android, 64.dp)` + 说明 + 主按钮。
   - 容器卡片：`Card(36dp)` → `Head(name, 状态 · 版本, Face(64dp))`；忙碌时波浪进度条；失败显示原因；运行中显示三列指标（版本形态 / 架构 / 内存，`titleMediumEmphasized` + `labelMedium`）；底部 `PowerButtons`：停止→启动，运行中→显示 + 关闭，失败→重试 + 关闭。
 - 设置标签：顶部 `primaryContainer` 圆角卡（`Art(ic_layers, 64.dp, on=true)` + “BerryOS Android”）；分组行：外观（连接式选项 深色模式 + 动态取色开关）、语言（连接式 简体中文/English）、设备权限（tap + `Mark`）、存储/引擎信息行、关于（开源许可 tap 行）。
+
+### 下载标签页（`DownloadPage`）
+- `Page(large = true)` 大标题“下载”+ 说明；右上刷新按钮。
+- 来源分组：`choice` 连接式切换「GitHub 官方 / GitLab 镜像」；GitLab 模式显示项目路径输入与「保存并加载」按钮（解析用户提供的 `group/project` 或 gitlab.com URL，读取 Releases 的 `assets.links`）。当前来源 `info` 行。
+- 版本分组：多版本时 `choice` 选择 release tag；单一版本时 `Notice` 显示最新发布。
+- 每个镜像一张 36dp 卡片（与首页容器卡片同款 `Head` + `Face(kind)`）：标题「桌面版/核心版/预览版/诊断版 · arm64/x86_64」，副标题版本 · 大小 · sha256 前 12 位。
+  - 下载中：`primaryContainer` + `LinearWavyProgressIndicator` + 「42% · 37.7 MiB / 113.0 MiB」与「657 KiB/s · 剩余 1:57」两行；按钮「取消下载」。
+  - 校验中：波浪条 +「正在校验镜像… n%」（调用 `ImageInspector` 全量 SHA-256 与引导链识别）。
+  - 完成：`primaryContainer` +「已下载并通过校验」+「导入并创建」主按钮与删除按钮；点击进入 6 步向导（预载镜像，直接从第 2 步「镜像校验通过」开始）。
+  - 失败/取消：`errorContainer` 错误原因或「已取消」，可重试。
+- 自定义链接：`OutlinedTextField` +「下载此链接」按钮，任意外链按文件名推断形态/架构并复用同一进度卡片与校验流程。
+- 下载在应用级 `DownloadManager` 协程中运行，切页/切标签不中断；取消会删除 `.part` 临时文件；取消向导会清理已下载镜像。
 
 ### 导入与创建向导（`ImportSetupPage`）
 使用 Droidmony 的 `Steps` 骨架：顶部 关闭按钮 + `LinearWavyProgressIndicator` + “1 / 6”，中间 `AnimatedContent` 横向滑入，底部左侧“上一步”（tonal）/右侧“下一步”（expressive 主按钮，占满剩余宽度）。

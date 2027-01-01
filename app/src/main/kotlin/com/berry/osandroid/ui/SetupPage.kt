@@ -62,29 +62,31 @@ private val EDITION_WORDS = setOf("desktop", "headless", "shell", "core", "diagn
 
 @Composable
 fun ImportSetupPage(
-    uri: Uri,
+    uri: Uri?,
     displayName: String,
     store: ContainerStore,
     engine: BerryEngine,
     onCancel: () -> Unit,
     onCreated: (Container) -> Unit,
+    preloaded: PendingImport? = null,
 ) {
     val ctx = LocalContext.current
-    var pending by remember { mutableStateOf<PendingImport?>(null) }
+    var pending by remember { mutableStateOf<PendingImport?>(preloaded) }
     var progress by remember { mutableStateOf<ImportProgress?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var freeBytes by remember { mutableStateOf(0L) }
+    var freeBytes by remember { mutableStateOf(if (preloaded != null) runCatching { StatFs(ctx.filesDir.absolutePath).availableBytes }.getOrDefault(0L) else 0L) }
     var attempt by remember { mutableIntStateOf(0) }
     // Set once the container is created: the page may still be sliding out while the new device
     // page animates in, so its close button / back handler must not discard the image or create twice.
     var created by remember { mutableStateOf(false) }
 
     LaunchedEffect(uri, attempt) {
+        val source = uri ?: return@LaunchedEffect
         error = null
         progress = null
         pending = null
         try {
-            val done = importImage(ctx, store, uri, displayName) { progress = it }
+            val done = importImage(ctx, store, source, displayName) { progress = it }
             pending = done
             freeBytes = runCatching { StatFs(ctx.filesDir.absolutePath).availableBytes }.getOrDefault(0L)
             progress = null
@@ -115,7 +117,7 @@ fun ImportSetupPage(
     var cpus by remember { mutableIntStateOf(2) }
     var netUser by remember { mutableStateOf(true) }
     var permTick by remember { mutableIntStateOf(0) }
-    var step by remember { mutableIntStateOf(0) }
+    var step by remember { mutableIntStateOf(if (preloaded != null) 1 else 0) }
     val at = IMPORT_STEPS[step]
 
     val discardAndLeave = {

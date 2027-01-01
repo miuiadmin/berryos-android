@@ -30,6 +30,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
@@ -61,6 +63,7 @@ fun ContainersPage(
     onStart: (Container) -> Unit,
     onStop: (Container) -> Unit,
     onShow: (Container) -> Unit,
+    onDownload: () -> Unit = {},
 ) {
     val states by engine.states.collectAsState()
     val gridState = rememberLazyGridState()
@@ -79,6 +82,11 @@ fun ContainersPage(
         back = null,
         subtitle = subtitle,
         large = true,
+        actions = {
+            IconButton(onClick = onDownload, shapes = IconButtonDefaults.shapes()) {
+                Sign(R.drawable.ic_download, L.z("在线下载", "Download online"))
+            }
+        },
         fab = {
             if (containers.isNotEmpty()) {
                 SmallExtendedFloatingActionButton(
@@ -109,15 +117,27 @@ fun ContainersPage(
                         ),
                     ) {
                         val h = ButtonDefaults.MediumContainerHeight
-                        Button(
-                            onClick = onImport,
-                            modifier = Modifier.padding(top = 12.dp).heightIn(h),
-                            shapes = ButtonDefaults.shapesFor(h),
-                            contentPadding = ButtonDefaults.contentPaddingFor(h),
-                        ) {
-                            Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                            Text(L.z("导入镜像", "Import image"))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onImport,
+                                modifier = Modifier.padding(top = 12.dp).heightIn(h),
+                                shapes = ButtonDefaults.shapesFor(h),
+                                contentPadding = ButtonDefaults.contentPaddingFor(h),
+                            ) {
+                                Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+                                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
+                                Text(L.z("导入镜像", "Import image"))
+                            }
+                            FilledTonalButton(
+                                onClick = onDownload,
+                                modifier = Modifier.heightIn(h),
+                                shapes = ButtonDefaults.shapesFor(h),
+                                contentPadding = ButtonDefaults.contentPaddingFor(h),
+                            ) {
+                                Sign(R.drawable.ic_download, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+                                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
+                                Text(L.z("在线下载", "Download online"))
+                            }
                         }
                     }
                 }

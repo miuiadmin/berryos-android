@@ -8,6 +8,7 @@
 | --- | --- |
 | Material 3 Expressive 界面：容器列表卡片、设备详情、设置全屏页、中英文切换、动态取色、深浅色 | ✅ 已完成 |
 | 从系统文件选择器导入 `.img` 后复制到应用私有目录，并计算 SHA-256 | ✅ 已完成 |
+| 在线下载：下载标签页从 GitHub 官方发布 / GitLab 镜像（Releases assets.links，可填项目路径）/ 自定义直链获取 `.img`；一键下载、实时进度（字节/总量/速度/剩余时间）、可取消、自动 SHA-256 校验并进入创建向导 | ✅ 已完成 |
 | 镜像校验与识别：GPT 分区表、`BOOTAA64.EFI` / `BOOTX64.EFI`、`KERNEL.ELF`、`INITRD.BIN`、`ROOTFS.CPI`、`.berryver` 中的构建标识 / 平台等级 / 版本号，推断架构与形态（desktop / core / preview / diagnostics…） | ✅ 已完成 |
 | 容器持久化（JSON）、命名、内存 / CPU 核数 / 用户态网络配置、删除 | ✅ 已完成 |
 | 启动流程状态机：校验镜像 → 准备虚拟设备（读取 Android 权限）→ 分配内存与 CPU → 释放引擎文件 → 启动 QEMU；命令行与桌面版 `tools/berry` 同形 | ✅ 已完成 |
@@ -32,6 +33,10 @@
 | 设备详情（状态卡 + 分组圆角列表） | 设置标签页（连接式选项 + 开关） |
 | --- | --- |
 | ![device](docs/screenshots/device.png) | ![settings](docs/screenshots/settings.png) |
+
+| 下载标签页（GitHub / GitLab / 直链，一键下载） | 下载进度（速度 · 剩余时间 · 可取消） |
+| --- | --- |
+| ![download](docs/screenshots/download.png) | ![download progress](docs/screenshots/download-progress.png) |
 
 真机式的实时画面上：内嵌 QEMU 启动真实 `berryos-0.2.1-beta.23-desktop-arm64.img`（Android 15 arm64 模拟器实测）：
 
