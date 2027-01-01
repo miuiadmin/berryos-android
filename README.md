@@ -55,6 +55,10 @@ APK 内含 QEMU 11.1.4（GPL-2.0）、EDK2/AAVMF/OVMF 固件（BSD-2-Clause-Pate
 ![licenses](docs/screenshots/licenses.png)
 
 
+## 签名
+
+`berryos-android` 使用统一发布密钥 `keystore/berry-release.p12`（与 `berry-ipa-runtime` 相同，别名 `berry-release`，证书 SHA-256 `1b994e58a033fc62c50255f542b56018afa41cad4acc7e1be4e6e668852d368f`），debug 与 release 统一签名。各 Android 项目的签名盘点与统一/迁移说明见 [`docs/signing.md`](docs/signing.md)。
+
 ## 构建
 
 需要：JDK 21、Android SDK Platform 37.1（`compileSdk { release(37) { minorApiLevel = 1 } }`）、Build-Tools 37.0.0。

@@ -19,6 +19,27 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    signingConfigs {
+        create("release") {
+            // Unified Berry Android release key (same key as berry-ipa-runtime; see docs/signing.md).
+            storeFile = rootProject.file("keystore/berry-release.p12")
+            storeType = "PKCS12"
+            storePassword = System.getenv("BERRY_KEYSTORE_PASSWORD") ?: "berry-ipa-runtime"
+            keyAlias = System.getenv("BERRY_KEY_ALIAS") ?: "berry-release"
+            keyPassword = System.getenv("BERRY_KEY_PASSWORD") ?: "berry-ipa-runtime"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("release")
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     buildFeatures { compose = true }
     lint { checkReleaseBuilds = false }
     packaging { jniLibs { useLegacyPackaging = true } }
