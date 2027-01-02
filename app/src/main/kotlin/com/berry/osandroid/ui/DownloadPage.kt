@@ -195,17 +195,19 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                             L.z("最新发布：${rel.tag}${if (rel.title.isNotBlank() && rel.title != rel.tag) " · ${rel.title}" else ""}", "Latest release: ${rel.tag}${if (rel.title.isNotBlank() && rel.title != rel.tag) " · ${rel.title}" else ""}"),
                         )
                     }
-                    rel.images.forEach { img ->
-                        key(img.id) {
-                            val st = states[img.id]
-                            RemoteImageCard(
-                                image = img,
-                                state = st,
-                                onDownload = { downloads.start(img) },
-                                onCancel = { downloads.cancel(img.id) },
-                                onReview = { st?.pending?.let { onReview(it.id) } },
-                                onDiscard = { downloads.discard(img.id) },
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rel.images.forEach { img ->
+                            key(img.id) {
+                                val st = states[img.id]
+                                RemoteImageCard(
+                                    image = img,
+                                    state = st,
+                                    onDownload = { downloads.start(img) },
+                                    onCancel = { downloads.cancel(img.id) },
+                                    onReview = { st?.pending?.let { onReview(it.id) } },
+                                    onDiscard = { downloads.discard(img.id) },
+                                )
+                            }
                         }
                     }
                 }
@@ -249,16 +251,18 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                     )
                 }
             }
-            states.values.filter { it.image.source == "custom" }.forEach { st ->
-                key(st.image.id) {
-                    RemoteImageCard(
-                        image = st.image,
-                        state = st,
-                        onDownload = { downloads.start(st.image) },
-                        onCancel = { downloads.cancel(st.image.id) },
-                        onReview = { st.pending?.let { onReview(it.id) } },
-                        onDiscard = { downloads.discard(st.image.id) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                states.values.filter { it.image.source == "custom" }.forEach { st ->
+                    key(st.image.id) {
+                        RemoteImageCard(
+                            image = st.image,
+                            state = st,
+                            onDownload = { downloads.start(st.image) },
+                            onCancel = { downloads.cancel(st.image.id) },
+                            onReview = { st.pending?.let { onReview(it.id) } },
+                            onDiscard = { downloads.discard(st.image.id) },
+                        )
+                    }
                 }
             }
         }
@@ -294,9 +298,9 @@ internal fun RemoteImageCard(
         shape = PrismShapes.group,
         color = back,
         contentColor = fore,
-        padding = androidx.compose.foundation.layout.PaddingValues(18.dp),
+        padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Head(
                 title = editionTitle(image.edition, image.abi),
                 below = when {

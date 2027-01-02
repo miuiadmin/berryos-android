@@ -266,7 +266,7 @@ fun DevicePage(
                         shape = PrismShapes.group,
                         color = back,
                         contentColor = fore,
-                        padding = PaddingValues(20.dp),
+                        padding = PaddingValues(16.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Head(stageText(state.stage), below, { Face(faceKind(c), active, 64.dp) })
@@ -683,7 +683,7 @@ private fun AboutPage(c: Container, engine: BerryEngine, onBack: () -> Unit) {
                 shape = PrismShapes.group,
                 color = Prism.colors.primaryContainer,
                 contentColor = Prism.colors.onPrimaryContainer,
-                padding = PaddingValues(20.dp),
+                padding = PaddingValues(16.dp),
             ) {
                 Head(
                     "BerryOS v${c.semver ?: "?"}",
@@ -742,7 +742,7 @@ private fun LivePage(
                         shape = PrismShapes.group,
                         color = s.primaryContainer,
                         contentColor = s.onPrimaryContainer,
-                        padding = PaddingValues(20.dp),
+                        padding = PaddingValues(16.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Head(
@@ -963,7 +963,7 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                 shape = PrismShapes.group,
                 color = s.errorContainer,
                 contentColor = s.onErrorContainer,
-                padding = PaddingValues(20.dp),
+                padding = PaddingValues(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Head(

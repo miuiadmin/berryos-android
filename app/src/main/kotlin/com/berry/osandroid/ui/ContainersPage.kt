@@ -97,8 +97,8 @@ fun ContainersPage(
             Modifier.fillMaxSize(),
             gridState,
             PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (containers.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -176,10 +176,10 @@ private fun DeviceCard(
         color = cardColor,
         contentColor = fore,
         border = !failed,
-        padding = PaddingValues(18.dp),
+        padding = PaddingValues(16.dp),
         onClick = open,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Head(c.name, below, { Face(faceKind(c), active, 52.dp) })
             AnimatedVisibility(
                 visible = state.busy,

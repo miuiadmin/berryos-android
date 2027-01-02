@@ -128,10 +128,12 @@ private fun ImportCreateSection(
             "Pick any image in the library (downloaded or imported) to create a container; the same image can back several containers.",
         ),
     )
-    images.forEach { entry ->
-        val used = containers.count { it.imagePath == entry.filePath || (entry.sha256.isNotBlank() && it.sha256 == entry.sha256) }
-        key(entry.id) {
-            LibraryImageCard(entry = entry, usedCount = used, onCreate = { onCreate(entry) })
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        images.forEach { entry ->
+            val used = containers.count { it.imagePath == entry.filePath || (entry.sha256.isNotBlank() && it.sha256 == entry.sha256) }
+            key(entry.id) {
+                LibraryImageCard(entry = entry, usedCount = used, onCreate = { onCreate(entry) })
+            }
         }
     }
 }
@@ -206,17 +208,19 @@ private fun OnlineCreateSection(
                     "Latest GitHub release: ${rel.tag}${if (rel.title.isNotBlank() && rel.title != rel.tag) " · ${rel.title}" else ""}",
                 ),
             )
-            rel.images.forEach { img ->
-                key(img.id) {
-                    val st: DownloadState? = states[img.id]
-                    RemoteImageCard(
-                        image = img,
-                        state = st,
-                        onDownload = { downloads.start(img) },
-                        onCancel = { downloads.cancel(img.id) },
-                        onReview = { st?.pending?.let { onReview(it.id) } },
-                        onDiscard = { downloads.discard(img.id) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rel.images.forEach { img ->
+                    key(img.id) {
+                        val st: DownloadState? = states[img.id]
+                        RemoteImageCard(
+                            image = img,
+                            state = st,
+                            onDownload = { downloads.start(img) },
+                            onCancel = { downloads.cancel(img.id) },
+                            onReview = { st?.pending?.let { onReview(it.id) } },
+                            onDiscard = { downloads.discard(img.id) },
+                        )
+                    }
                 }
             }
             TonalButton(

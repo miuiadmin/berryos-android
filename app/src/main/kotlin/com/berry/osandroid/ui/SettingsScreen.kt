@@ -89,7 +89,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                 shape = PrismShapes.group,
                 color = c.primaryContainer,
                 contentColor = c.onPrimaryContainer,
-                padding = PaddingValues(20.dp),
+                padding = PaddingValues(16.dp),
             ) {
                 Head(
                     "BerryOS Android",
@@ -235,7 +235,7 @@ private fun UpdateReleaseCard(
         shape = PrismShapes.group,
         color = c.primaryContainer,
         contentColor = c.onPrimaryContainer,
-        padding = PaddingValues(20.dp),
+        padding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Head(

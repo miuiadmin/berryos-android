@@ -66,7 +66,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                     shape = PrismShapes.group,
                     color = Prism.colors.primaryContainer,
                     contentColor = Prism.colors.onPrimaryContainer,
-                    padding = PaddingValues(22.dp),
+                    padding = PaddingValues(16.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         Head(
@@ -172,7 +172,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                             shape = PrismShapes.group,
                             color = Prism.colors.primaryContainer,
                             contentColor = Prism.colors.onPrimaryContainer,
-                            padding = PaddingValues(22.dp),
+                            padding = PaddingValues(16.dp),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Head(

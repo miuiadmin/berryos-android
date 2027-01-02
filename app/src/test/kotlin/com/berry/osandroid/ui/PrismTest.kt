@@ -36,6 +36,31 @@ class PrismTest {
     }
 
     @Test
+    fun collapseStateTracksNestedScrollDownAndBack() {
+        val state = PrismCollapseState()
+        state.maxOffset = 200f
+        val pre = state.nestedScrollConnection.onPreScroll(
+            androidx.compose.ui.geometry.Offset(0f, -140f),
+            androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput,
+        )
+        assertEquals(-140f, pre.y, 0.01f)
+        assertEquals(140f, state.offset, 0.01f)
+        val post = state.nestedScrollConnection.onPostScroll(
+            androidx.compose.ui.geometry.Offset.Zero,
+            androidx.compose.ui.geometry.Offset(0f, 60f),
+            androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput,
+        )
+        assertEquals(60f, post.y, 0.01f)
+        assertEquals(80f, state.offset, 0.01f)
+        val rest = state.nestedScrollConnection.onPreScroll(
+            androidx.compose.ui.geometry.Offset(0f, -150f),
+            androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput,
+        )
+        assertEquals(-120f, rest.y, 0.01f)
+        assertEquals(200f, state.offset, 0.01f)
+    }
+
+    @Test
     fun glyphPlatesAreDistinctAndInkContrasts() {
         val colors = prismColors(PrismDefaultRed, dark = false, PrismColorStyle.VIVID, null)
         assertEquals(4, colors.glyphPlates.size)

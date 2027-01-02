@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -121,7 +125,48 @@ fun stageText(stage: Stage): String = when (stage) {
     Stage.FAILED -> L.z("未启动", "Not started")
 }
 
-/** prism_ui 风格页面：iOS 大标题栏、分组背景与悬浮 FAB。 */
+/**
+ * iOS 大标题折叠状态：内容上滑时先收起大标题区，顶栏内联标题淡入；
+ * 回滑到顶部时重新展开。通过 nestedScroll 与任意内部滚动容器联动。
+ */
+@androidx.compose.runtime.Stable
+class PrismCollapseState {
+    var offset by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var maxOffset: Float = 0f
+
+    val progress: Float
+        get() = if (maxOffset > 0.5f) (offset / maxOffset).coerceIn(0f, 1f) else 0f
+
+    val nestedScrollConnection: androidx.compose.ui.input.nestedscroll.NestedScrollConnection =
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y < 0f && offset < maxOffset) {
+                    val delta = (-available.y).coerceAtMost(maxOffset - offset)
+                    offset += delta
+                    return androidx.compose.ui.geometry.Offset(0f, -delta)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y > 0f && offset > 0f) {
+                    val delta = available.y.coerceAtMost(offset)
+                    offset -= delta
+                    return androidx.compose.ui.geometry.Offset(0f, delta)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+}
+
+/** prism_ui 风格页面：iOS 大标题可折叠进顶栏、分组背景与悬浮 FAB。 */
 @Composable
 fun Page(
     title: String,
@@ -135,9 +180,34 @@ fun Page(
 ) {
     val c = Prism.colors
     val dockInset = LocalPrismDockInset.current
-    Box(Modifier.fillMaxSize().background(c.page)) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val collapse = remember { PrismCollapseState() }
+    val titlePx = with(density) { 41.dp.toPx() }
+    val subPx = if (subtitle.isNullOrEmpty()) 0f else with(density) { 2.dp.toPx() + 18.dp.toPx() }
+    val bottomPx = with(density) { 8.dp.toPx() }
+    val maxPx = if (large) titlePx + subPx + bottomPx else 0f
+    LaunchedEffect(maxPx, title) {
+        collapse.maxOffset = maxPx
+        if (collapse.offset > maxPx) collapse.offset = maxPx
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.page)
+            .then(
+                if (large) Modifier.nestedScroll(collapse.nestedScrollConnection) else Modifier,
+            ),
+    ) {
         Column(Modifier.fillMaxSize()) {
-            PrismTopBar(title, back, subtitle, large, actions)
+            PrismTopBar(
+                title = title,
+                back = back,
+                subtitle = subtitle,
+                large = large,
+                actions = actions,
+                collapse = collapse,
+                maxPx = maxPx,
+            )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 content(PaddingValues(top = 0.dp, bottom = dockInset))
             }
@@ -160,17 +230,32 @@ private fun PrismTopBar(
     subtitle: String?,
     large: Boolean,
     actions: @Composable RowScope.() -> Unit,
+    collapse: PrismCollapseState,
+    maxPx: Float,
 ) {
     val c = Prism.colors
+    val density = LocalDensity.current
+    val offset = collapse.offset
+    val progress = if (maxPx > 0.5f) (offset / maxPx).coerceIn(0f, 1f) else 0f
+    val largeHeight = if (large) {
+        with(density) { (maxPx - offset).coerceAtLeast(0f).toDp() }
+    } else 0.dp
+    val compactAlpha = if (large) ((progress - 0.45f) / 0.4f).coerceIn(0f, 1f) else 1f
+    val scrolledLine = if (large) ((progress - 0.85f) / 0.15f).coerceIn(0f, 1f) else 0f
     Column(
         Modifier
             .fillMaxWidth()
             .background(c.page)
             .statusBarsPadding(),
     ) {
-        if (large) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 8.dp),
+        ) {
             Row(
-                Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (back != null) {
@@ -178,44 +263,76 @@ private fun PrismTopBar(
                 } else {
                     Spacer(Modifier.width(8.dp))
                 }
-                Spacer(Modifier.weight(1f))
+                if (!large) {
+                    Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                        Text(
+                            title,
+                            style = PrismType.headline,
+                            color = c.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        if (!subtitle.isNullOrEmpty()) {
+                            Text(
+                                subtitle,
+                                style = PrismType.caption1,
+                                color = c.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 actions()
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
-                Text(
-                    title,
-                    style = PrismType.largeTitle,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    Text(
-                        subtitle,
-                        style = PrismType.footnote,
-                        color = c.secondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (back != null) {
-                    PrismIconButton(R.drawable.ic_arrow_back, L.z("返回", "Back"), back, plain = true, tint = c.primary)
-                } else {
-                    Spacer(Modifier.width(8.dp))
-                }
-                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            if (large && compactAlpha > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 56.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         title,
                         style = PrismType.headline,
-                        color = c.text,
+                        color = c.text.copy(alpha = compactAlpha),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+            }
+        }
+        if (scrolledLine > 0f) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(c.separator.copy(alpha = c.separator.alpha * scrolledLine)),
+            )
+        }
+        if (large && largeHeight > 0.dp) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(largeHeight)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(0.dp)),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .androidxOffset(offset, density = density)
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        title,
+                        style = PrismType.largeTitle,
+                        color = c.text.copy(alpha = (1f - progress * 1.35f).coerceIn(0f, 1f)),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
@@ -223,18 +340,25 @@ private fun PrismTopBar(
                     if (!subtitle.isNullOrEmpty()) {
                         Text(
                             subtitle,
-                            style = PrismType.caption1,
-                            color = c.secondaryText,
-                            maxLines = 1,
+                            style = PrismType.footnote,
+                            color = c.secondaryText.copy(alpha = (1f - progress * 1.5f).coerceIn(0f, 1f)),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
-                actions()
             }
         }
     }
 }
+
+private fun Modifier.androidxOffset(offsetPx: Float, density: androidx.compose.ui.unit.Density): Modifier =
+    this.then(
+        Modifier.graphicsLayer {
+            translationY = -offsetPx
+        },
+    )
 
 /** 页面滚动列：prism_ui 列表边距（16dp）与分组间距。 */
 @Composable
@@ -249,7 +373,7 @@ fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
                 .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp, bottom = 24.dp),
-            Arrangement.spacedBy(20.dp),
+            Arrangement.spacedBy(16.dp),
         ) {
             content()
         }
@@ -374,8 +498,16 @@ fun StageBar(g: Stage, s: RuntimeState? = null) {
 
 @Composable
 fun Mark(on: Boolean) {
-    if (on) Sign(R.drawable.ic_check_circle, null, tint = Prism.colors.primary)
-    else Sign(R.drawable.ic_expand_more, null, Modifier.turned(), Prism.colors.secondaryText)
+    if (on) {
+        Sign(R.drawable.ic_check_circle, L.z("已授权", "Granted"), Modifier.size(22.dp), Prism.colors.primary)
+    } else {
+        Box(
+            Modifier
+                .size(20.dp)
+                .border(1.5.dp, Prism.colors.tertiaryText, CircleShape)
+                .semantics { },
+        )
+    }
 }
 
 @Composable
@@ -496,11 +628,10 @@ fun Rows.tap(
         enabled = enabled,
         onClick = onClick,
         leading = icon?.let { { PrismBadge(it, size = 30.dp, selected = danger) } },
-        trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                end?.invoke()
-                if (onClick != null) Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText)
-            }
+        trailing = when {
+            end != null -> { { end() } }
+            onClick != null -> { { Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText) } }
+            else -> null
         },
     ) {
         Text(title, style = PrismType.callout, color = if (danger) c.error else if (enabled) c.text else c.tertiaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)

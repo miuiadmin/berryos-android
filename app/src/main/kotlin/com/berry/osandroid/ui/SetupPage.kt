@@ -262,7 +262,7 @@ fun ImportSetupPage(
                         shape = PrismShapes.group,
                         color = cardColor,
                         contentColor = cardFore,
-                        padding = PaddingValues(20.dp),
+                        padding = PaddingValues(16.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Head(

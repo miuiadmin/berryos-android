@@ -89,7 +89,7 @@ fun ImagesPage(
             Modifier.fillMaxSize(),
             listState,
             PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (sorted.isEmpty()) {
                 item {
@@ -160,9 +160,9 @@ fun LibraryImageCard(
         modifier = modifier.fillMaxWidth(),
         shape = PrismShapes.group,
         color = c.card,
-        padding = PaddingValues(18.dp),
+        padding = PaddingValues(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Head(
                 title = editionTitle(entry.edition, entry.abi),
                 below = "$version · ${formatBytes(entry.sizeBytes)} · $source\n$shownName",

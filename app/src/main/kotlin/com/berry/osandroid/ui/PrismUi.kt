@@ -140,7 +140,7 @@ fun PrismCard(
     val pressed by interaction.collectIsPressedAsState()
     val pressedOverlay = if (c.dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.045f)
     var m = modifier
-        .shadow(if (c.dark) 4.dp else 6.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+        .shadow(if (c.dark) 2.dp else 3.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
         .clip(shape)
         .background(color)
     if (border) m = m.border(1.dp, c.border, shape)
@@ -836,7 +836,7 @@ fun PrismNavigationDock(
 fun PrismSectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         title.uppercase(),
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
         style = PrismType.footnote.copy(fontWeight = FontWeight.Medium),
         color = Prism.colors.secondaryText,
     )
