@@ -122,6 +122,29 @@ fun DevicePage(
     val state = states[c.id] ?: RuntimeState()
     val active = state.stage == Stage.VERIFYING || state.stage == Stage.PREPARING || state.stage == Stage.STARTING || state.stage == Stage.RUNNING || state.stage == Stage.STOPPING
     val failed = state.stage == Stage.FAILED
+    var displayRestarting by remember(c.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val applyDisplay: (String) -> Unit = { v ->
+        val updated = store.update(c.id) { it.copy(displayMode = v) }
+        if (updated != null && active && !displayRestarting) {
+            displayRestarting = true
+            scope.launch {
+                engine.stop(c.id)
+                var waited = 0
+                while (waited < 15_000) {
+                    val st = engine.stateOf(c.id).stage
+                    if (st == Stage.OFF || st == Stage.FAILED) break
+                    delay(120)
+                    waited += 120
+                }
+                if (engine.stateOf(c.id).stage == Stage.OFF) {
+                    engine.start(updated)
+                    store.update(c.id) { it.copy(lastStartedAt = System.currentTimeMillis()) }
+                }
+                displayRestarting = false
+            }
+        }
+    }
 
     if (rename) {
         Ask(
@@ -156,7 +179,12 @@ fun DevicePage(
     }
 
     when (sub) {
-        "perf" -> PerfPage(c, store, active, onBack = { sub = "" })
+        "perf" -> PerfPage(
+            c, store, active,
+            onBack = { sub = "" },
+            onDisplayChange = applyDisplay,
+            displayRestarting = displayRestarting,
+        )
         "net" -> PerfPage(c, store, active, section = "net", onBack = { sub = "" })
         "perms" -> DevicePermPage(c, onBack = { sub = "" })
         "logs" -> LogsPage(c, state, onBack = { sub = "" })
@@ -278,7 +306,15 @@ fun DevicePage(
 }
 
 @Composable
-private fun PerfPage(c: Container, store: ContainerStore, active: Boolean, section: String = "perf", onBack: () -> Unit) {
+private fun PerfPage(
+    c: Container,
+    store: ContainerStore,
+    active: Boolean,
+    section: String = "perf",
+    onBack: () -> Unit,
+    onDisplayChange: (String) -> Unit = { v -> store.update(c.id) { it.copy(displayMode = v) } },
+    displayRestarting: Boolean = false,
+) {
     BackHandler(onBack = onBack)
     val net = section == "net"
     Page(if (net) L.z("网络", "Network") else L.z("性能与配置", "Performance"), onBack, c.name) { pad ->
@@ -289,8 +325,17 @@ private fun PerfPage(c: Container, store: ContainerStore, active: Boolean, secti
                     if (net) {
                         L.z("运行中不能改网络，先停止容器。", "Stop the container before changing network settings.")
                     } else {
-                        L.z("运行中不能改配置，先停止容器。", "Stop the container before changing these settings.")
+                        L.z(
+                            "分辨率修改会自动重启容器生效；内存、核心与网络需先停止容器。",
+                            "Resolution changes restart the container automatically; stop it to change memory, cores or network.",
+                        )
                     },
+                )
+            }
+            if (displayRestarting) {
+                Notice(
+                    R.drawable.ic_screen_rotation,
+                    L.z("正在按新分辨率重启容器…", "Restarting the container with the new resolution…"),
                 )
             }
             if (!net) {
@@ -308,8 +353,8 @@ private fun PerfPage(c: Container, store: ContainerStore, active: Boolean, secti
                 }
                 ResolutionGroup(
                     current = c.displayMode,
-                    enabled = !active,
-                    onChange = { v -> store.update(c.id) { it.copy(displayMode = v) } },
+                    enabled = !displayRestarting,
+                    onChange = onDisplayChange,
                 )
             }
             Group(L.z("网络", "Network")) {
@@ -925,7 +970,11 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                     )
                     Text(
                         when {
-                            status == "live" && bw > 0 -> "${bw}×${bh} · ${fps} fps"
+                            status == "live" && bw > 0 -> {
+                                val orient = if (bw >= bh) L.z("横屏", "landscape") else L.z("竖屏", "portrait")
+                                val rate = if (fps > 0) " · $fps fps" else ""
+                                "${bw}×${bh} · $orient$rate"
+                            }
                             status == "error" -> L.z("连接失败", "Disconnected")
                             else -> L.z("正在连接", "Connecting")
                         },

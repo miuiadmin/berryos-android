@@ -45,8 +45,8 @@ fun ResolutionGroup(
     Group(
         L.z("显示", "Display"),
         L.z(
-            "内置组合一键选择，也可自定义 宽x高[@Hz]；640×360 为 TCG 流畅默认，宽度按 32 像素对齐；下次启动生效。",
-            "Pick a built-in profile or enter WxH[@Hz]; 640×360 is the smooth TCG default; width aligns to 32 px; applies on next start.",
+            "当前 ${DisplayModes.summary(canon)}。横屏选「1920×1080 横屏」，竖屏才选「1080×1920 竖屏」；运行中修改会自动重启容器生效。TCG 软渲染下 640×360 最流畅，1080p 更清晰但帧率较低。",
+            "Current ${DisplayModes.summary(canon)}. Pick “1920×1080 landscape” for landscape; “1080×1920 portrait” is portrait only. Changes while running restart the container automatically. Under TCG, 640×360 is smoothest; 1080p is sharper but slower.",
         ),
     ) {
         choice(

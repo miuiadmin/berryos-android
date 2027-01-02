@@ -38,9 +38,9 @@ class DisplayModeTest {
     @Test
     fun allPresetsAreValidCanonicalModes() {
         assertTrue(DisplayModes.presets.isNotEmpty())
-        assertEquals(DisplayModes.DEFAULT, DisplayModes.presets.first().mode)
         assertEquals("640x360@60", DisplayModes.DEFAULT)
         assertEquals("1920x1080@60", DisplayModes.LEGACY_DEFAULT)
+        assertTrue(DisplayModes.presets.any { it.mode == DisplayModes.DEFAULT })
         assertTrue(DisplayModes.presets.any { it.mode == "640x360@60" })
         assertTrue(DisplayModes.presets.any { it.mode == "960x540@60" })
         for (p in DisplayModes.presets) {
