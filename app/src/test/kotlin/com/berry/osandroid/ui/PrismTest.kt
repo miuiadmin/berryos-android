@@ -61,6 +61,25 @@ class PrismTest {
     }
 
     @Test
+    fun bouncePullsOnlyDownWithDampingAndClampsAtMax() {
+        val bounce = PrismBounceState()
+        bounce.addPull(-40f, 300f)
+        assertEquals(0f, bounce.pull, 0.01f) // 不能向上越界
+        bounce.addPull(100f, 300f)
+        assertEquals(100f, bounce.pull, 0.01f)
+        bounce.addPull(100f, 300f)
+        assertTrue(bounce.pull > 100f && bounce.pull < 200f) // 阻尼递增，不再 1:1
+        repeat(50) { bounce.addPull(200f, 300f) }
+        assertTrue(bounce.pull <= 300f)
+        val consumed = bounce.consumeUp(-50f)
+        assertEquals(-50f, consumed, 0.01f)
+        assertTrue(bounce.pull < 300f)
+        val remaining = bounce.pull
+        assertEquals(-remaining, bounce.consumeUp(-10_000f), 0.01f)
+        assertEquals(0f, bounce.pull, 0.01f)
+    }
+
+    @Test
     fun glyphPlatesAreDistinctAndInkContrasts() {
         val colors = prismColors(PrismDefaultRed, dark = false, PrismColorStyle.VIVID, null)
         assertEquals(4, colors.glyphPlates.size)

@@ -165,6 +165,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                    overscrollEffect = null,
                 ) {
                     item {
                         PrismCard(

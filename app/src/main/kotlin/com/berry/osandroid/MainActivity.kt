@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Spacer(Modifier.size(8.dp))
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState(), overscrollEffect = null),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(

@@ -578,6 +578,7 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
+                            overscrollEffect = null,
                         ) {
                             items(log.size) { i -> LogLine(log[i]) }
                         }

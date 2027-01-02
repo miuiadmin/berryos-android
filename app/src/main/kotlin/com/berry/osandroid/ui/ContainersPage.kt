@@ -99,6 +99,7 @@ fun ContainersPage(
             PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            overscrollEffect = null,
         ) {
             if (containers.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {

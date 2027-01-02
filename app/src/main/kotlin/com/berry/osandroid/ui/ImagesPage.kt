@@ -90,6 +90,7 @@ fun ImagesPage(
             listState,
             PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
             verticalArrangement = Arrangement.spacedBy(8.dp),
+            overscrollEffect = null,
         ) {
             if (sorted.isEmpty()) {
                 item {

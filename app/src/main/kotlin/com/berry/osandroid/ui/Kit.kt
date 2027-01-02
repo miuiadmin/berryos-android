@@ -2,6 +2,9 @@ package com.berry.osandroid.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +54,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +63,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -71,6 +80,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.berry.osandroid.R
@@ -78,6 +88,9 @@ import com.berry.osandroid.engine.RuntimeState
 import com.berry.osandroid.engine.RuntimeStep
 import com.berry.osandroid.engine.Stage
 import com.berry.osandroid.engine.StepState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** Human-readable byte size (KiB / MiB / GiB). */
@@ -166,6 +179,107 @@ class PrismCollapseState {
         }
 }
 
+/**
+ * iOS 风格下拉回弹：只能在顶部向下拉，阻尼递增、越拉越紧；
+ * 向上越界不产生位移；松手使用弹簧动画自动回到 0。
+ */
+@Stable
+class PrismBounceState {
+    var pull by mutableFloatStateOf(0f)
+        private set
+    private var job: Job? = null
+    private val flight = Animatable(0f)
+
+    fun addPull(dy: Float, maxPx: Float) {
+        if (dy <= 0f || maxPx <= 0f) return
+        job?.cancel()
+        val factor = (1f - (pull / maxPx).coerceIn(0f, 0.96f))
+        pull = (pull + dy * factor).coerceAtMost(maxPx)
+    }
+
+    /** 向上拖动时先把下拉位移收回；返回值是消费掉的负位移。 */
+    fun consumeUp(dy: Float): Float {
+        if (dy >= 0f || pull <= 0f) return 0f
+        job?.cancel()
+        val reduce = (-dy).coerceAtMost(pull)
+        pull -= reduce
+        return -reduce
+    }
+
+    fun springBack(scope: CoroutineScope) {
+        if (pull <= 0f) return
+        job?.cancel()
+        job = scope.launch {
+            flight.snapTo(pull)
+            flight.animateTo(
+                0f,
+                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+            ) {
+                pull = value.coerceAtLeast(0f)
+            }
+            pull = 0f
+        }
+    }
+
+    fun reset() {
+        job?.cancel()
+        pull = 0f
+    }
+}
+
+private fun PrismBounceState.bounceConnection(
+    maxPx: Float,
+    scope: CoroutineScope,
+    allowPositive: Boolean = true,
+): NestedScrollConnection = object : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (available.y < 0f && pull > 0f) {
+            val c = consumeUp(available.y)
+            return Offset(0f, c)
+        }
+        return Offset.Zero
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (available.y > 0f && allowPositive) {
+            addPull(available.y, maxPx)
+            return Offset(0f, available.y)
+        }
+        // available.y < 0: 底部越界不消费、不位移，交给 overscrollEffect=null 直接忽略
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (pull > 0f) {
+            springBack(scope)
+            return available
+        }
+        return Velocity.Zero
+    }
+}
+
+/** 给任意滚动内容套上下拉阻尼回弹（内部滚动容器需设置 overscrollEffect = null）。 */
+@Composable
+fun PrismBounceContainer(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val bounce = remember { PrismBounceState() }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val maxPull = with(density) { 96.dp.toPx() }
+    val connection = remember(bounce, maxPull, scope) {
+        bounce.bounceConnection(maxPull, scope)
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .nestedScroll(connection)
+            .graphicsLayer { translationY = bounce.pull.coerceAtLeast(0f) },
+        content = content,
+    )
+}
+
 /** prism_ui 风格页面：iOS 大标题可折叠进顶栏、分组背景与悬浮 FAB。 */
 @Composable
 fun Page(
@@ -182,6 +296,55 @@ fun Page(
     val dockInset = LocalPrismDockInset.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val collapse = remember { PrismCollapseState() }
+    val bounce = remember { PrismBounceState() }
+    val scope = rememberCoroutineScope()
+    val maxPullPx = with(density) { 96.dp.toPx() }
+    val scrollConnection = remember(large, bounce, collapse, maxPullPx, scope) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                var remaining = available
+                var consumed = Offset.Zero
+                if (remaining.y < 0f && bounce.pull > 0f) {
+                    val c = bounce.consumeUp(remaining.y)
+                    consumed += Offset(0f, c)
+                    remaining -= Offset(0f, c)
+                }
+                if (large && remaining.y < 0f) {
+                    val c = collapse.nestedScrollConnection.onPreScroll(remaining, source)
+                    consumed += c
+                }
+                return consumed
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                var remaining = available.y
+                var out = 0f
+                if (large && remaining > 0f) {
+                    val c = collapse.nestedScrollConnection.onPostScroll(
+                        consumed,
+                        Offset(available.x, remaining),
+                        source,
+                    )
+                    out += c.y
+                    remaining -= c.y
+                }
+                if (remaining > 0f) {
+                    bounce.addPull(remaining, maxPullPx)
+                    out += remaining
+                }
+                // 向上越界（remaining < 0）不消费、不位移、不发光
+                return Offset(0f, out)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (bounce.pull > 0f) {
+                    bounce.springBack(scope)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     val titlePx = with(density) { 41.dp.toPx() }
     val subPx = if (subtitle.isNullOrEmpty()) 0f else with(density) { 2.dp.toPx() + 18.dp.toPx() }
     val bottomPx = with(density) { 8.dp.toPx() }
@@ -194,9 +357,7 @@ fun Page(
         Modifier
             .fillMaxSize()
             .background(c.page)
-            .then(
-                if (large) Modifier.nestedScroll(collapse.nestedScrollConnection) else Modifier,
-            ),
+            .nestedScroll(scrollConnection),
     ) {
         Column(Modifier.fillMaxSize()) {
             PrismTopBar(
@@ -208,7 +369,13 @@ fun Page(
                 collapse = collapse,
                 maxPx = maxPx,
             )
-            Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .imePadding()
+                    .graphicsLayer { translationY = bounce.pull.coerceAtLeast(0f) },
+            ) {
                 content(PaddingValues(top = 0.dp, bottom = dockInset))
             }
             bottom()
@@ -363,7 +530,7 @@ private fun Modifier.androidxOffset(offsetPx: Float, density: androidx.compose.u
 /** 页面滚动列：prism_ui 列表边距（16dp）与分组间距。 */
 @Composable
 fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), overscrollEffect = null), Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 720.dp)
@@ -787,11 +954,15 @@ fun RowScope.Onward(text: String, h: Dp, icon: Int? = null, enabled: Boolean = t
 @Composable
 fun Question(icon: Int, title: String, below: String, content: @Composable ColumnScope.() -> Unit) {
     val c = Prism.colors
-    Box(Modifier.fillMaxSize().background(c.page).verticalScroll(rememberScrollState()), Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp),
-            Arrangement.spacedBy(18.dp),
+    PrismBounceContainer(Modifier.background(c.page)) {
+        Box(
+            Modifier.fillMaxSize().background(c.page).verticalScroll(rememberScrollState(), overscrollEffect = null),
+            Alignment.TopCenter,
         ) {
+            Column(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp),
+                Arrangement.spacedBy(18.dp),
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Art(icon, 56.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
@@ -799,7 +970,8 @@ fun Question(icon: Int, title: String, below: String, content: @Composable Colum
                     if (below.isNotEmpty()) Text(below, style = PrismType.footnote, color = c.secondaryText)
                 }
             }
-            content()
+                content()
+            }
         }
     }
 }

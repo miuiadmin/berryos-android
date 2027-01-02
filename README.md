@@ -29,6 +29,7 @@
 | **分辨率可编辑**：运行配置页（创建向导）与设备页「性能与配置 → 显示」可选择 11 组内置分辨率（640×360 默认、960×540、1280×720、1280×800、1600×900、1920×1080、1024×768、800×600、2560×1440、1080×1920、480×1000，均 60Hz）或「自定义分辨率」输入 `宽x高[@Hz]`；按 BerryBoot 同款界检（每边 16–32768、宽度 32 对齐、显存 ≤ 64 MiB、刷新率 1–1000）；按容器保存，下次启动经 `opt/berry/display` 生效，运行中禁用 | ✅ 已完成（单元测试 + 模拟器实测） |
 | **Prism 风格细节修复（0.3.6）**：所有大标题页面滚动时大标题区折叠进顶栏并淡入居中内联标题（nestedScroll 联动 LazyColumn / Grid / verticalScroll）；卡片间距统一 8dp 移动端密度、分组标题/页面节距对齐 FlClash（listSectionGap / infoSectionSpacing）；权限行去掉重复箭头（仅保留已授权勾/空圈） | ✅ 已完成 |
 | **Prism 细节修复（0.3.7）**：统一分区规范 `PrismSpacing` / `PrismSection`（标题上 20dp、下 8dp、卡片紧跟标题，修复「自定义链接」与「版本」等分区间距不一致）；Live 顶栏胶囊文字改白、使用 `safeDrawing` 避开刘海/挖孔；`adjustResize` + `safeDrawing` 修复输入法弹出时输入面板/按钮跑到顶部、弹窗输入框被顶到刘海区域；Page 内容支持 `imePadding` | ✅ 已完成 |
+| **iOS 下拉回弹交互（0.3.8）**：所有页面 / 向导滚动容器设置 `overscrollEffect = null`，移除 Android 12+ 拉伸变形与旧版底部发光遮罩；新增 `PrismBounceState` / `PrismBounceContainer`：仅在顶部向下拉时内容整体下移（阻尼递增、最大 96dp），向上越界不位移不发光，松手弹簧动画自动回位；LazyColumn / LazyGrid / verticalScroll 与顶部大标题折叠联动 | ✅ 已完成（模拟器实测下拉 264px 回位） |
 | **TCG 流畅优化**：QEMU 多核显式 `tcg,thread=multi`；RFB 客户端按脏矩形行拷贝 Bitmap、复用像素缓冲（不再每帧分配 8MiB）、批量整数解码；Live 轮询 33ms→8ms；Live 胶囊显示实际 VNC 分辨率、横/竖屏与活动帧率，空闲不显示 0 fps | ✅ 已完成（模拟器实测） |
 | 设备桥接（摄像头 / 麦克风 / 位置 / 传感器接入 guest） | 🚧 阶段 2，见 `docs/engine-plan.md` |
 
