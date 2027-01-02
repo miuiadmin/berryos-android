@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -85,6 +86,13 @@ fun ImagesPage(
         },
     ) { p ->
         val margin = Prism.insets.pageMargin
+        val collapse = LocalPrismCollapseState.current
+        val scrolledDown by remember(listState) {
+            derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+        }
+        LaunchedEffect(scrolledDown, collapse?.maxOffset) {
+            collapse?.ensureCollapsedIfScrolled(scrolledDown)
+        }
         val bottomPad = p.calculateBottomPadding() + if (sorted.isNotEmpty()) FabClearance else 16.dp
         LazyColumn(
             Modifier.fillMaxSize(),

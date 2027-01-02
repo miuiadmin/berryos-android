@@ -51,12 +51,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +120,7 @@ fun appVersionName(ctx: android.content.Context): String = runCatching {
         @Suppress("DEPRECATION")
         pm.getPackageInfo(ctx.packageName, 0).versionName
     }
-}.getOrNull() ?: "0.3.10"
+}.getOrNull() ?: "0.3.11"
 
 /** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
 fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {
@@ -146,9 +149,12 @@ fun stageText(stage: Stage): String = when (stage) {
  * 回滑到顶部展开，松手处于半折叠态时以临界阻尼弹簧自动吸附至展开或收起。
  */
 @Stable
-class PrismCollapseState {
-    var offset by mutableFloatStateOf(0f)
-    var maxOffset by mutableFloatStateOf(0f)
+class PrismCollapseState(
+    initialOffset: Float = 0f,
+    initialMaxOffset: Float = 0f,
+) {
+    var offset by mutableFloatStateOf(initialOffset)
+    var maxOffset by mutableFloatStateOf(initialMaxOffset)
 
     val progress: Float
         get() {
@@ -156,6 +162,13 @@ class PrismCollapseState {
             val max = maxOffset
             return if (max > 0.5f) (cur / max).coerceIn(0f, 1f) else 0f
         }
+
+    /** 当子滚动容器处于已滚动状态（如路由返回恢复滚动位置）时，强制保证大标题处于收起态，绝不叠压内容。 */
+    fun ensureCollapsedIfScrolled(scrolledDown: Boolean) {
+        if (scrolledDown && maxOffset > 0.5f && offset < maxOffset) {
+            offset = maxOffset
+        }
+    }
 
     suspend fun snapIfPartial() {
         if (maxOffset <= 1f || offset <= 0.5f || offset >= maxOffset - 0.5f) return
@@ -193,7 +206,16 @@ class PrismCollapseState {
             return Velocity.Zero
         }
     }
+
+    companion object {
+        val Saver = listSaver<PrismCollapseState, Float>(
+            save = { listOf(it.offset, it.maxOffset) },
+            restore = { PrismCollapseState(it.getOrElse(0) { 0f }, it.getOrElse(1) { 0f }) },
+        )
+    }
 }
+
+internal val LocalPrismCollapseState = compositionLocalOf<PrismCollapseState?> { null }
 
 /** 8 步 easeInOut 顶栏渐变遮罩（对齐 prism_ui `FloatingHeader`：滚动内容柔和溶隐，无硬裁切线）。 */
 @Composable
@@ -231,7 +253,7 @@ fun Page(
     val dockInset = LocalPrismDockInset.current
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val collapse = remember { PrismCollapseState() }
+    val collapse = rememberSaveable(saver = PrismCollapseState.Saver) { PrismCollapseState() }
     val coordinator = remember { PrismOverscrollCoordinator() }
     val shortFallback = remember {
         PrismBouncePhysics { offset -> coordinator.reportChildOffset(offset) }
@@ -242,15 +264,21 @@ fun Page(
     var measuredLargePx by remember(large, title, subtitle) {
         mutableFloatStateOf(
             if (large) {
-                with(density) { (44.dp + if (subtitle.isNullOrEmpty()) 8.dp else 28.dp).toPx() }
+                collapse.maxOffset.takeIf { it > 0.5f }
+                    ?: with(density) { (44.dp + if (subtitle.isNullOrEmpty()) 8.dp else 28.dp).toPx() }
             } else 0f,
         )
     }
 
     LaunchedEffect(measuredLargePx, large) {
         val targetMax = if (large) measuredLargePx else 0f
+        val wasFullyCollapsed = collapse.maxOffset > 0.5f && collapse.offset >= collapse.maxOffset - 1f
         collapse.maxOffset = targetMax
-        if (collapse.offset > targetMax) collapse.offset = targetMax
+        if (wasFullyCollapsed && targetMax > 0.5f) {
+            collapse.offset = targetMax
+        } else if (collapse.offset > targetMax) {
+            collapse.offset = targetMax
+        }
     }
 
     val scrollConnection = remember(large, collapse, coordinator, shortFallback) {
@@ -330,7 +358,10 @@ fun Page(
                         .onSizeChanged { if (it.height > 0) shortFallback.viewportExtent = it.height.toFloat() }
                         .graphicsLayer { translationY = shortFallback.visualOffset },
                 ) {
-                    CompositionLocalProvider(LocalPrismInScrollable provides true) {
+                    CompositionLocalProvider(
+                        LocalPrismInScrollable provides true,
+                        LocalPrismCollapseState provides if (large) collapse else null,
+                    ) {
                         content(PaddingValues(top = topContentInset, bottom = dockInset))
                     }
                 }
@@ -501,10 +532,15 @@ private fun PrismTopBar(
 @Composable
 fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     val margin = Prism.insets.pageMargin
+    val scrollState = rememberScrollState()
+    val collapse = LocalPrismCollapseState.current
+    LaunchedEffect(scrollState.value > 0, collapse?.maxOffset) {
+        collapse?.ensureCollapsedIfScrolled(scrollState.value > 0)
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scrollState),
         Alignment.TopCenter,
     ) {
         Column(

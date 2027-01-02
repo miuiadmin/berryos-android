@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -92,6 +93,13 @@ fun ContainersPage(
         },
     ) { p ->
         val margin = Prism.insets.pageMargin
+        val collapse = LocalPrismCollapseState.current
+        val scrolledDown by remember(gridState) {
+            derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
+        }
+        LaunchedEffect(scrolledDown, collapse?.maxOffset) {
+            collapse?.ensureCollapsedIfScrolled(scrolledDown)
+        }
         val bottomPad = p.calculateBottomPadding() + if (containers.isNotEmpty()) FabClearance else 16.dp
         LazyVerticalGrid(
             GridCells.Adaptive(360.dp),
