@@ -128,7 +128,7 @@ class BerryEngine(private val ctx: Context) {
                 addAll(
                     listOf(
                         "-machine", "pc",
-                        "-accel", "tcg",
+                        "-accel", if (c.cpus > 1) "tcg,thread=multi" else "tcg",
                         "-m", ram,
                         "-smp", "${c.cpus}",
                         "-display", "none",
@@ -159,7 +159,7 @@ class BerryEngine(private val ctx: Context) {
                 addAll(
                     listOf(
                         "-machine", "virt",
-                        "-accel", "tcg",
+                        "-accel", if (c.cpus > 1) "tcg,thread=multi" else "tcg",
                         "-cpu", "cortex-a72",
                         "-m", ram,
                         "-smp", "${c.cpus}",

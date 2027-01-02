@@ -111,6 +111,7 @@ class ContainerStore(private val ctx: Context) {
     init {
         loadImages()
         load()
+        migrateLegacyDisplayDefault()
         adoptLegacyImages()
     }
 
@@ -146,6 +147,25 @@ class ContainerStore(private val ctx: Context) {
         val list = _containers.value + c
         _containers.value = list
         persist(list)
+    }
+
+    /**
+     * One-time move from the old 1920×1080 TCG default to the 640×360 default.
+     * TCG renders 9× fewer guest pixels at the same 640×360 dp desktop layout; users can still
+     * pick any other preset (or a custom mode) in device settings afterwards.
+     */
+    @Synchronized
+    private fun migrateLegacyDisplayDefault() {
+        val marker = File(root, "display-default-v2")
+        if (marker.isFile) return
+        val list = _containers.value.map {
+            if (it.displayMode == DisplayModes.LEGACY_DEFAULT) it.copy(displayMode = DisplayModes.DEFAULT) else it
+        }
+        if (list != _containers.value) {
+            _containers.value = list
+            persist(list)
+        }
+        runCatching { marker.writeText(DisplayModes.DEFAULT) }
     }
 
     @Synchronized

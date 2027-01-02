@@ -39,6 +39,15 @@ class RfbClient(private val host: String, private val port: Int) {
     @Volatile var updates: Long = 0L
         private set
 
+    private data class DirtyRect(val x: Int, val y: Int, val w: Int, val h: Int)
+
+    /** Pending changes since the last [copyIfDirty]; copied row-wise to the Bitmap. */
+    private val dirtyRects = ArrayList<DirtyRect>()
+    private var dirtyPixels = 0L
+    private var dirtyFull = true
+    /** Reusable raw pixel buffer: avoids allocating an 8 MiB array for every full-screen rect. */
+    private var rawBuf = ByteArray(0)
+
     private val running = AtomicBoolean(false)
     /** Single writer thread: Android forbids socket writes on the main thread (pointer/key come from UI). */
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "berry-rfb-w").apply { isDaemon = true } }
@@ -73,8 +82,23 @@ class RfbClient(private val host: String, private val port: Int) {
     fun copyIfDirty(bitmap: Bitmap, since: Long): Long {
         synchronized(lock) {
             if (generation == since) return since
-            if (bitmap.width != width || bitmap.height != height) return generation
-            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+            if (width <= 0 || height <= 0 || bitmap.width != width || bitmap.height != height) return since
+            if (dirtyFull || dirtyRects.isEmpty()) {
+                bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+            } else {
+                for (r in dirtyRects) {
+                    val x = r.x.coerceIn(0, width)
+                    val y = r.y.coerceIn(0, height)
+                    val w = r.w.coerceAtMost(width - x)
+                    val h = r.h.coerceAtMost(height - y)
+                    if (w > 0 && h > 0) {
+                        bitmap.setPixels(pixels, y * width + x, width, x, y, w, h)
+                    }
+                }
+            }
+            dirtyRects.clear()
+            dirtyPixels = 0L
+            dirtyFull = false
             return generation
         }
     }
@@ -219,6 +243,7 @@ class RfbClient(private val host: String, private val port: Int) {
     private fun readFramebufferUpdate(input: InputStream) {
         readN(input, 1)
         val rects = u16(readN(input, 2), 0)
+        var changed = false
         var needFull = false
         for (i in 0 until rects) {
             val hdr = readN(input, 12)
@@ -229,44 +254,63 @@ class RfbClient(private val host: String, private val port: Int) {
             val encoding = ByteBuffer.wrap(hdr, 8, 4).order(ByteOrder.BIG_ENDIAN).int
             when (encoding) {
                 0 -> {
-                    val data = readN(input, rw * rh * 4)
+                    val bytes = rw.toLong() * rh.toLong() * 4L
+                    if (bytes <= 0 || bytes > 64L * 1024 * 1024) throw IOException("bad RFB rect $rw×$rh")
+                    val n = bytes.toInt()
+                    if (rawBuf.size < n) rawBuf = ByteArray(n)
+                    readFully(input, rawBuf, n)
                     synchronized(lock) {
                         if (width > 0 && height > 0 && x < width && y < height) {
                             val cw = minOf(rw, width - x)
                             val ch = minOf(rh, height - y)
-                            var si = 0
-                            for (row in 0 until ch) {
-                                var di = (y + row) * width + x
-                                var col = 0
-                                while (col < cw) {
-                                    val b = data[si].toInt() and 0xFF
-                                    val g = data[si + 1].toInt() and 0xFF
-                                    val r = data[si + 2].toInt() and 0xFF
-                                    pixels[di] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                                    si += 4
-                                    di++
-                                    col++
+                            if (cw > 0 && ch > 0) {
+                                val bb = ByteBuffer.wrap(rawBuf, 0, n).order(ByteOrder.LITTLE_ENDIAN)
+                                var si = 0
+                                for (row in 0 until ch) {
+                                    var di = (y + row) * width + x
+                                    val end = di + cw
+                                    while (di < end) {
+                                        // VNC little-endian 32bpp RGBX → Android ARGB int.
+                                        pixels[di] = bb.getInt(si) or 0xFF000000.toInt()
+                                        si += 4
+                                        di++
+                                    }
+                                    si += (rw - cw) * 4
                                 }
-                                si += (rw - cw) * 4
+                                markDirtyLocked(x, y, cw, ch)
+                                updates++
                             }
-                            generation++
-                            updates++
                         }
                     }
+                    changed = true
                 }
                 -223 -> {
                     // DesktopSize: x = new width, y = new height (rw/rh are ignored)
                     if (x > 0 && y > 0) {
                         setSize(x, y)
                         needFull = true
+                        changed = true
                     }
                 }
                 else -> throw IOException("unsupported encoding $encoding")
             }
         }
+        if (changed) synchronized(lock) { generation++ }
         val w = width
         val h = height
         if (needFull) requestUpdate(0, 0, 0, w, h) else requestUpdate(1, 0, 0, w, h)
+    }
+
+    private fun markDirtyLocked(x: Int, y: Int, w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (dirtyFull) return
+        dirtyPixels += w.toLong() * h.toLong()
+        dirtyRects += DirtyRect(x, y, w, h)
+        val total = width.toLong() * height.toLong()
+        if (dirtyRects.size >= 16 || (total > 0 && dirtyPixels * 2L >= total)) {
+            dirtyFull = true
+            dirtyRects.clear()
+        }
     }
 
     private fun setSize(w: Int, h: Int) {
@@ -275,7 +319,19 @@ class RfbClient(private val host: String, private val port: Int) {
             width = w
             height = h
             pixels = IntArray(w * h) { 0xFF000000.toInt() }
+            dirtyRects.clear()
+            dirtyPixels = 0L
+            dirtyFull = true
             generation++
+        }
+    }
+
+    private fun readFully(input: InputStream, buf: ByteArray, len: Int) {
+        var off = 0
+        while (off < len) {
+            val r = input.read(buf, off, len - off)
+            if (r < 0) throw EOFException("connection closed")
+            off += r
         }
     }
 

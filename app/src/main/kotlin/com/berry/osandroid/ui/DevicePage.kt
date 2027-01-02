@@ -793,7 +793,9 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                 rfb.connected -> "live"
                 else -> "connecting"
             }
-            delay(33)
+            // Poll cheaply; RfbClient copies only the dirty rectangles, so a short poll removes
+            // an extra 33 ms display latency without burning CPU on unchanged frames.
+            delay(8)
         }
     }
 

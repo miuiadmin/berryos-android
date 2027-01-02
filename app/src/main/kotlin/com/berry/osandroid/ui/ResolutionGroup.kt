@@ -45,8 +45,8 @@ fun ResolutionGroup(
     Group(
         L.z("显示", "Display"),
         L.z(
-            "内置组合一键选择，也可自定义 宽x高[@Hz]；宽度按 32 像素对齐（1080 竖屏输出 1088×1920）；下次启动生效。",
-            "Pick a built-in profile or enter WxH[@Hz]; width aligns to 32 px (1080 portrait outputs 1088×1920); applies on next start.",
+            "内置组合一键选择，也可自定义 宽x高[@Hz]；640×360 为 TCG 流畅默认，宽度按 32 像素对齐；下次启动生效。",
+            "Pick a built-in profile or enter WxH[@Hz]; 640×360 is the smooth TCG default; width aligns to 32 px; applies on next start.",
         ),
     ) {
         choice(

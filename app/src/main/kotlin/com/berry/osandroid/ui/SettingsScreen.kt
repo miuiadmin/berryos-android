@@ -123,7 +123,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
 
             Group(L.z("引擎", "Engine")) {
                 info(R.drawable.ic_bolt, "QEMU", L.z("11.1.4 · 已打包", "11.1.4 · bundled"))
-                info(R.drawable.ic_screen_rotation, L.z("默认分辨率", "Default resolution"), L.z("1920×1080@60 · 每容器可调", "1920×1080@60 · per-container editable"))
+                info(R.drawable.ic_screen_rotation, L.z("默认分辨率", "Default resolution"), L.z("640×360@60 · 每容器可调", "640×360@60 · per-container editable"))
                 info(R.drawable.ic_speed, L.z("加速方式", "Acceleration"), "QEMU TCG")
                 info(R.drawable.ic_layers, L.z("后台保活", "Background"), L.z("前台服务 + WakeLock", "Foreground service + wake lock"))
             }

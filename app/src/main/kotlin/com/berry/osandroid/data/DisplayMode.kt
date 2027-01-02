@@ -8,7 +8,10 @@ package com.berry.osandroid.data
  * Pure JVM code so it can be unit-tested.
  */
 object DisplayModes {
-    const val DEFAULT = "1920x1080@60"
+    /** Default used by releases up to 0.3.1; migrated once to [DEFAULT] for smoother TCG output. */
+    const val LEGACY_DEFAULT = "1920x1080@60"
+    /** Smooth TCG default: same 640×360 dp layout as 1080p, 9× fewer guest pixels. */
+    const val DEFAULT = "640x360@60"
 
     private const val MIN_EDGE = 16
     private const val MAX_EDGE = 32768
@@ -18,10 +21,12 @@ object DisplayModes {
 
     /** Built-in combinations offered in the wizard and device settings. */
     val presets: List<Preset> = listOf(
-        Preset("1920x1080@60", "1920×1080"),
-        Preset("1600x900@60", "1600×900"),
-        Preset("1280x800@60", "1280×800"),
+        Preset("640x360@60", "640×360"),
+        Preset("960x540@60", "960×540"),
         Preset("1280x720@60", "1280×720"),
+        Preset("1280x800@60", "1280×800"),
+        Preset("1600x900@60", "1600×900"),
+        Preset("1920x1080@60", "1920×1080"),
         Preset("1024x768@60", "1024×768"),
         Preset("800x600@60", "800×600"),
         Preset("2560x1440@60", "2560×1440"),

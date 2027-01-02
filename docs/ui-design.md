@@ -30,7 +30,7 @@
   - 导入 / 镜像库：镜像库全部镜像卡片（点击创建）+「从设备导入新镜像」按钮；空库时引导导入或切到在线。
   - 在线下载：直接拉取 GitHub `miuiadmin/BerryOS` 最新 Releases，用与下载页相同的 `RemoteImageCard`（进度/速度/校验/创建容器）；底部「打开下载页」可去更多版本 / GitLab / 自定义链接。
 - 创建完成后的返回栈：向导关闭（含瞬态的创建选择器），直接打开新设备页；取消向导保留镜像库中的镜像；占位容器可共用同一镜像文件（向导为每个容器生成独立 id 与 16 MiB 数据盘）。
-- 设置标签：顶部 `primaryContainer` 圆角卡（`Art(ic_layers, 64.dp, on=true)` + “BerryOS Android”）；分组行：**应用更新**（当前版本、最新版本、状态、检查更新 tap 行；有新版本时显示 `primaryContainer` 更新卡：版本说明、下载进度、SHA-256 校验、安装按钮、浏览器打开）、外观（连接式选项 深色模式 + 动态取色开关）、语言（连接式 简体中文/English）、设备权限（tap + `Mark`）、存储（容器 / 镜像库数量 / 可用空间）、引擎（QEMU 11.1.4、默认分辨率 1920×1080@60 · 每容器可调、TCG、后台保活）、关于（开源许可 tap 行）。启动时自动检查 GitHub 更新，发现新版本弹出对话框（下载并安装 / 稍后）。
+- 设置标签：顶部 `primaryContainer` 圆角卡（`Art(ic_layers, 64.dp, on=true)` + “BerryOS Android”）；分组行：**应用更新**（当前版本、最新版本、状态、检查更新 tap 行；有新版本时显示 `primaryContainer` 更新卡：版本说明、下载进度、SHA-256 校验、安装按钮、浏览器打开）、外观（连接式选项 深色模式 + 动态取色开关）、语言（连接式 简体中文/English）、设备权限（tap + `Mark`）、存储（容器 / 镜像库数量 / 可用空间）、引擎（QEMU 11.1.4、默认分辨率 640×360@60 · 每容器可调、TCG、后台保活）、关于（开源许可 tap 行）。启动时自动检查 GitHub 更新，发现新版本弹出对话框（下载并安装 / 稍后）。
 
 ### 下载标签页（`DownloadPage`）
 - `Page(large = true)` 大标题“下载”+ 说明；右上刷新按钮。
@@ -51,7 +51,7 @@
 每页 `Question(icon 64dp + headlineSmallEmphasized + bodyMedium)`：
 1. 镜像文件：36dp 卡片（读取中 `Busy(64.dp)`；完成后 `primaryContainer` + `Face` + 名称 + 版本·架构·形态·大小），读取时显示进度条与说明。
 2. 校验结果：`Group { line(...) }` 列出 UEFI 引导 / 内核 / 初始盘与根文件系统 / `.berryver` / 分区表 / SHA-256；不可用时逐条 `Notice(errorContainer)`。
-3. 运行配置：`choice` 内存预设（512 MiB–4 GiB）与 CPU 核心（1/2/4）、`switch` 用户态网络；「显示」分组（`ResolutionGroup`）提供 9 组内置分辨率（1920×1080 默认、1600×900、1280×800、1280×720、1024×768、800×600、2560×1440、1080×1920、480×1000，60Hz）与「自定义分辨率」行（`Ask` 对话框输入 `宽x高[@Hz]`，界检同 BerryBoot）；`Notice` 说明 TCG。
+3. 运行配置：`choice` 内存预设（512 MiB–4 GiB）与 CPU 核心（1/2/4）、`switch` 用户态网络；「显示」分组（`ResolutionGroup`）提供 11 组内置分辨率（640×360 默认、960×540、1280×720、1280×800、1600×900、1920×1080、1024×768、800×600、2560×1440、1080×1920、480×1000，60Hz）与「自定义分辨率」行（`Ask` 对话框输入 `宽x高[@Hz]`，界检同 BerryBoot）；`Notice` 说明 TCG。
 4. 权限：`tap` 通知 / 摄像头与麦克风 / 位置，尾部 `Mark(granted)`。
 5. 命名：`OutlinedTextField`（titleLarge、`MaterialTheme.shapes.large`）。
 6. 确认：`info` 行汇总 + `Notice` 说明数据盘/引擎释放；底部“创建”。
