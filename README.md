@@ -25,7 +25,8 @@
 | **创建来源选择**：「新建容器」页可选「导入 / 镜像库」或「在线下载」：导入模式列出镜像库全部镜像并提供「从设备导入新镜像」；在线模式直接读取 GitHub 最新 Releases 一键下载并进入创建向导（更多版本 / GitLab / 自定义链接可进下载页） | ✅ 已完成（模拟器实测在线下载 → 校验 → 6 步向导 → 创建） |
 | **GitHub 在线更新（自动检测）**：启动自动请求 `api.github.com/repos/miuiadmin/berryos-android/releases`，发现新版本弹窗提示；「设置 → 应用更新」可手动检查、查看版本与更新说明、下载 APK（进度条）、按 GitHub digest 校验 SHA-256 并调起系统安装器（未授权时引导到「安装未知应用」设置） | ✅ 已完成（单元测试 + 模拟器实测） |
 | **图标**：全部 launcher 图标（自适应图标、单色主题层、mdpi–xxxhdpi PNG、round）与通知图标统一为 Berry IPA Runtime 同款 Berry 3 莓果线稿 | ✅ 已完成（模拟器桌面实测） |
-| **默认分辨率 1920×1080**：QEMU 命令行注入 `opt/berry/display=1920x1080@60` 与 GUI 生产靴 `opt/berry/noktest=1`（与 `tools/berry` 同形），APK 启动镜像即 1920×1080@60 | ✅ 已完成（桌面镜像实测 `FB ok 1920x1080`、`LAUNCH … 1920x1080`，Live 胶囊 `1920×1080`，Files 触摸正常） |
+| **默认分辨率 1920×1080（可编辑）**：新容器默认 1920×1080@60，可在创建向导或设备「性能与配置」改为内置组合或自定义；QEMU 命令行注入所选 `opt/berry/display` 与 GUI 生产靴 `opt/berry/noktest=1`（与 `tools/berry` 同形） | ✅ 已完成（桌面镜像实测 `FB ok 1920x1080`、`FB ok 1280x800`） |
+| **分辨率可编辑**：运行配置页（创建向导）与设备页「性能与配置 → 显示」可选择 9 组内置分辨率（1920×1080 默认、1600×900、1280×800、1280×720、1024×768、800×600、2560×1440、1080×1920、480×1000，均 60Hz）或「自定义分辨率」输入 `宽x高[@Hz]`；按 BerryBoot 同款界检（每边 16–32768、宽度 32 对齐、显存 ≤ 64 MiB、刷新率 1–1000）；按容器保存，下次启动经 `opt/berry/display` 生效，运行中禁用 | ✅ 已完成（单元测试 + 模拟器实测 1280×800 启动/Live 生效） |
 | 设备桥接（摄像头 / 麦克风 / 位置 / 传感器接入 guest） | 🚧 阶段 2，见 `docs/engine-plan.md` |
 
 > 引擎现在随 APK 打包（约 73 MB debug 包）。启动过程：校验镜像 → 准备虚拟设备 → 分配内存与处理器 → 释放引擎文件（首次）→ 启动 QEMU。QEMU 输出写入 `files/berryos/logs/<id>.serial.log` 并实时回显到日志页；VNC 只监听 `127.0.0.1`。
@@ -41,6 +42,10 @@
 | 镜像库（下载/导入的镜像，可重复创建容器） | 新建容器来源选择（导入 / 镜像库 vs 在线下载） |
 | --- | --- |
 | ![images](docs/screenshots/images.png) | ![create](docs/screenshots/create.png) |
+
+分辨率可编辑（9 组内置组合 + 自定义 `宽x高[@Hz]`，创建向导与设备「性能与配置」均可改）：
+
+![resolution](docs/screenshots/resolution.png)
 
 | 设备详情（状态卡 + 分组圆角列表） | 设置标签页（连接式选项 + 开关） |
 | --- | --- |
@@ -101,6 +106,7 @@ app/src/main/kotlin/com/berry/osandroid/
   data/RemoteSources.kt    GitHub / GitLab Releases 解析与抓取、镜像直链
   data/DownloadManager.kt  应用级下载器（进度/速度/校验、保存到镜像库、清理、通知联动）
   data/AppUpdate.kt        GitHub 更新的解析/版本比较、自动检查、APK 下载校验与系统安装器调用
+  data/DisplayMode.kt      分辨率解析/校验/内置组合（WxH[@Hz]，与 BerryBoot Geometry 同界）
   engine/BerryEngine.kt    启动状态机、QEMU 命令行构造、进程/串口日志/停止
   engine/EngineAssets.kt   首次启动释放内置引擎 libs / 固件 / share
   engine/RfbClient.kt      最小 RFB 3.8 客户端（Raw + DesktopSize、指针/键盘事件）
@@ -112,7 +118,8 @@ app/src/main/kotlin/com/berry/osandroid/
   ui/ImagesPage.kt         镜像库列表（创建容器 / 占用保护 / 删除 / 导入）
   ui/CreateChooserPage.kt  新建容器来源选择（导入 / 镜像库 vs 在线 GitHub 镜像）
   ui/DownloadPage.kt       下载标签页（GitHub / GitLab / 自定义直链）
-  ui/SetupPage.kt          导入进度 + 创建容器向导（校验、配置、权限、主设备检查）
+  ui/SetupPage.kt          导入进度 + 创建容器向导（校验、配置含分辨率、权限、主设备检查）
+  ui/ResolutionGroup.kt    分辨率编辑：内置组合 + 自定义宽高对话框
   ui/DevicePage.kt         设备详情、日志、存储、关于、全屏显示
   ui/SettingsScreen.kt     设置页（外观、语言、权限、存储、引擎、应用更新、关于）
 app/src/test/...            ImageInspector / DataDisk / RemoteSources / AppUpdate 单元测试

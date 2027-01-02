@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.berry.osandroid.R
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
+import com.berry.osandroid.data.DisplayModes
 import com.berry.osandroid.data.ImageReport
 import com.berry.osandroid.data.ImportProgress
 import com.berry.osandroid.data.PendingImport
@@ -116,6 +117,7 @@ fun ImportSetupPage(
     var ramMiB by remember { mutableIntStateOf(512) }
     var cpus by remember { mutableIntStateOf(2) }
     var netUser by remember { mutableStateOf(true) }
+    var displayMode by remember { mutableStateOf(DisplayModes.DEFAULT) }
     var permTick by remember { mutableIntStateOf(0) }
     var step by remember { mutableIntStateOf(if (preloaded != null) 1 else 0) }
     val at = IMPORT_STEPS[step]
@@ -151,6 +153,7 @@ fun ImportSetupPage(
         accel = "tcg",
         netUser = netUser,
         createdAt = System.currentTimeMillis(),
+        displayMode = displayMode,
     )
 
     val perms = rememberPermissions(ctx, permTick)
@@ -421,6 +424,7 @@ fun ImportSetupPage(
                         netUser,
                     ) { netUser = it }
                 }
+                ResolutionGroup(current = displayMode, enabled = true, onChange = { displayMode = it })
                 Notice(
                     R.drawable.ic_bolt,
                     L.z(
@@ -524,6 +528,7 @@ fun ImportSetupPage(
                         info(R.drawable.ic_layers, L.z("镜像", "Image"), imageText)
                         info(R.drawable.ic_storage, L.z("大小", "Size"), formatBytes(report?.sizeBytes ?: 0L))
                         info(R.drawable.ic_memory, L.z("配置", "Resources"), configText)
+                        info(R.drawable.ic_screen_rotation, L.z("分辨率", "Resolution"), DisplayModes.summary(displayMode))
                         info(R.drawable.ic_lock, L.z("权限", "Permissions"), permText)
                         info(
                             R.drawable.ic_bolt, L.z("引擎", "Engine"),

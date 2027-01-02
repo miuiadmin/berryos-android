@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import com.berry.osandroid.EngineService
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.DataDisk
+import com.berry.osandroid.data.DisplayModes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,9 +29,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-
-/** Default guest framebuffer: 1920x1080 at 60 Hz (fw_cfg `opt/berry/display`, read by BerryBoot and the kernel). */
-const val DISPLAY_MODE = "1920x1080@60"
 
 enum class Stage { OFF, VERIFYING, PREPARING, STARTING, RUNNING, STOPPING, FAILED }
 
@@ -119,6 +117,7 @@ class BerryEngine(private val ctx: Context) {
     fun qemuCommand(c: Container, assets: EngineAssets, logFile: File, vncDisplay: Int, dataDisk: File?): List<String> {
         // ProcessBuilder needs the absolute path into the read-only nativeLibraryDir; a bare name is not on PATH.
         val emu = File(ctx.applicationInfo.nativeLibraryDir, engineBinaryName(c)).absolutePath
+        val display = DisplayModes.parse(c.displayMode) ?: DisplayModes.DEFAULT
         val ram = "${c.ramMiB}M"
         val vnc = "127.0.0.1:$vncDisplay"
         val fw = assets.firmwareDir
@@ -147,7 +146,7 @@ class BerryEngine(private val ctx: Context) {
                         "-drive", "if=pflash,format=raw,file=${File(fw, "OVMF_VARS.fd").absolutePath}",
                         "-drive", "if=none,id=os,format=raw,snapshot=on,file=${c.imagePath}",
                         "-device", "ide-hd,bus=ide.0,unit=0,drive=os,bootindex=0",
-                        "-fw_cfg", "name=opt/berry/display,string=$DISPLAY_MODE",
+                        "-fw_cfg", "name=opt/berry/display,string=$display",
                         "-fw_cfg", "name=opt/berry/noktest,string=1",
                         "-fw_cfg", "name=opt/berry/demo-face,string=off",
                         "-fw_cfg", "name=opt/berry/rtc,string=${System.currentTimeMillis() / 1000}",
@@ -197,7 +196,7 @@ class BerryEngine(private val ctx: Context) {
                         "-device", "virtio-keyboard-device",
                         "-device", "virtio-gpu-device",
                         "-device", "ramfb",
-                        "-fw_cfg", "name=opt/berry/display,string=$DISPLAY_MODE",
+                        "-fw_cfg", "name=opt/berry/display,string=$display",
                         "-fw_cfg", "name=opt/berry/noktest,string=1",
                         "-fw_cfg", "name=opt/berry/demo-face,string=off",
                         "-fw_cfg", "name=opt/berry/rtc,string=${System.currentTimeMillis() / 1000}",

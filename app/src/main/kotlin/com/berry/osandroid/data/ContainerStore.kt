@@ -34,6 +34,8 @@ data class Container(
     val lastStartedAt: Long? = null,
     /** Library entry this container was created from (null for containers migrated from older builds). */
     val imageId: String? = null,
+    /** Guest display mode (`WxH@Hz`) passed via fw_cfg `opt/berry/display`. */
+    val displayMode: String = DisplayModes.DEFAULT,
 )
 
 /**
@@ -345,6 +347,7 @@ class ContainerStore(private val ctx: Context) {
         put("createdAt", c.createdAt)
         put("lastStartedAt", c.lastStartedAt ?: JSONObject.NULL)
         put("imageId", c.imageId ?: JSONObject.NULL)
+        put("displayMode", c.displayMode)
     }
 
     private fun toContainer(o: JSONObject) = Container(
@@ -367,6 +370,7 @@ class ContainerStore(private val ctx: Context) {
         createdAt = o.optLong("createdAt"),
         lastStartedAt = o.optLong("lastStartedAt", 0L).takeIf { o.has("lastStartedAt") && !o.isNull("lastStartedAt") },
         imageId = o.optString("imageId").takeIf { o.has("imageId") && !o.isNull("imageId") && it.isNotBlank() },
+        displayMode = DisplayModes.parse(o.optString("displayMode")) ?: DisplayModes.DEFAULT,
     )
 
     private fun fromImageEntry(e: ImageEntry) = JSONObject().apply {

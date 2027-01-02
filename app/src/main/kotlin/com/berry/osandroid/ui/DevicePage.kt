@@ -92,6 +92,7 @@ import com.berry.osandroid.R
 import com.berry.osandroid.data.Container
 import com.berry.osandroid.data.ContainerStore
 import com.berry.osandroid.data.DataDisk
+import com.berry.osandroid.data.DisplayModes
 import com.berry.osandroid.data.formatDateTime
 import com.berry.osandroid.engine.BerryEngine
 import com.berry.osandroid.engine.RfbClient
@@ -263,7 +264,7 @@ fun DevicePage(
                             "Settings stay on this device; some pages are read-only or disabled while the container runs.",
                         ),
                     ) {
-                        page(R.drawable.ic_speed, L.z("性能与配置", "Performance"), "${c.ramMiB} MiB · ${c.cpus} ${L.z("核", "cores")} · TCG") { sub = "perf" }
+                        page(R.drawable.ic_speed, L.z("性能与配置", "Performance"), "${c.ramMiB} MiB · ${c.cpus} ${L.z("核", "cores")} · ${DisplayModes.label(c.displayMode)}") { sub = "perf" }
                         page(R.drawable.ic_wifi, L.z("网络", "Network"), if (c.netUser) L.z("用户态网络 · 开", "User-mode networking · on") else L.z("离线", "Offline")) { sub = "net" }
                         page(R.drawable.ic_camera, L.z("设备权限", "Device permissions"), perms.summary()) { sub = "perms" }
                         page(R.drawable.ic_description, L.z("日志", "Logs"), L.z("${state.log.size} 行 · 步骤与串口输出", "${state.log.size} lines · steps and serial")) { sub = "logs" }
@@ -305,6 +306,11 @@ private fun PerfPage(c: Container, store: ContainerStore, active: Boolean, secti
                         c.cpus, enabled = !active,
                     ) { v -> store.update(c.id) { it.copy(cpus = v) } }
                 }
+                ResolutionGroup(
+                    current = c.displayMode,
+                    enabled = !active,
+                    onChange = { v -> store.update(c.id) { it.copy(displayMode = v) } },
+                )
             }
             Group(L.z("网络", "Network")) {
                 switch(
@@ -612,6 +618,7 @@ private fun AboutPage(c: Container, engine: BerryEngine, onBack: () -> Unit) {
                 info(R.drawable.ic_badge, L.z("构建标识", "Build stamp"), c.ident ?: L.z("未知", "unknown"))
                 info(R.drawable.ic_memory, L.z("内存配置", "Memory"), "${c.ramMiB} MiB")
                 info(R.drawable.ic_tune, L.z("处理器核心", "CPU cores"), "${c.cpus}")
+                info(R.drawable.ic_screen_rotation, L.z("分辨率", "Resolution"), DisplayModes.summary(c.displayMode))
                 info(R.drawable.ic_speed, L.z("加速方式", "Acceleration"), "QEMU TCG")
                 info(R.drawable.ic_description, L.z("创建时间", "Created"), formatDateTime(c.createdAt))
                 info(R.drawable.ic_play_arrow, L.z("最近启动", "Last started"), c.lastStartedAt?.let { formatDateTime(it) } ?: "—")
