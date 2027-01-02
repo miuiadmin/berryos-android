@@ -36,6 +36,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -528,10 +533,13 @@ fun PrismDialog(
     val c = Prism.colors
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(
-            Modifier.fillMaxSize().padding(horizontal = 32.dp),
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 28.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -836,7 +844,7 @@ fun PrismNavigationDock(
 fun PrismSectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         title.uppercase(),
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = PrismSpacing.pageMargin, end = PrismSpacing.pageMargin, top = PrismSpacing.sectionHeaderTop, bottom = PrismSpacing.sectionHeaderBottom),
         style = PrismType.footnote.copy(fontWeight = FontWeight.Medium),
         color = Prism.colors.secondaryText,
     )
@@ -850,4 +858,27 @@ fun PrismSectionNote(text: String, modifier: Modifier = Modifier) {
         style = PrismType.footnote,
         color = Prism.colors.secondaryText,
     )
+}
+
+/** 统一页面间距规范（对齐 FlClash mobile: card spacing 8, page margin 16, section gap 16）。 */
+object PrismSpacing {
+    val pageMargin: Dp = 16.dp
+    val sectionGap: Dp = 16.dp
+    val sectionHeaderTop: Dp = 20.dp
+    val sectionHeaderBottom: Dp = 8.dp
+    val cardGap: Dp = 8.dp
+    val cardPadding: Dp = 16.dp
+}
+
+/** 页内独立分区：分组标题与内容紧贴，分区之间由页面节距控制。 */
+@Composable
+fun PrismSection(
+    title: String?,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) PrismSectionHeader(title)
+        content()
+    }
 }

@@ -213,10 +213,10 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                 }
             }
 
-            // Direct URL
-            PrismSectionHeader(L.z("自定义链接", "Custom URL"))
-            PrismCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Direct URL：与 Group 使用同一分区规范（标题上 20dp / 下 8dp，标题与卡片紧贴）
+            PrismSection(L.z("自定义链接", "Custom URL")) {
+                PrismCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(L.z("镜像直链（.img）", "Direct image URL (.img)"), style = PrismType.headline, color = Prism.colors.text)
                     PrismField(
                         value = customUrl,
@@ -249,6 +249,7 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                         icon = R.drawable.ic_download,
                         enabled = customUrl.isNotBlank(),
                     )
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

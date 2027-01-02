@@ -208,7 +208,7 @@ fun Page(
                 collapse = collapse,
                 maxPx = maxPx,
             )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
                 content(PaddingValues(top = 0.dp, bottom = dockInset))
             }
             bottom()
@@ -371,9 +371,9 @@ fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
                 .padding(p)
                 .consumeWindowInsets(p)
                 .imePadding()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = PrismSpacing.pageMargin)
                 .padding(top = 4.dp, bottom = 24.dp),
-            Arrangement.spacedBy(16.dp),
+            Arrangement.spacedBy(PrismSpacing.sectionGap),
         ) {
             content()
         }

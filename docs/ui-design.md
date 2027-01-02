@@ -21,7 +21,8 @@
   - `PrismNavigationDock`：底部悬浮 Liquid Glass 四标签 Dock（62dp，选中项主色胶囊透镜），覆盖在页面之上，`LocalPrismDockInset` 给可滚动内容预留 92dp。
 - **分组列表**（`Kit.kt`）：`Group` 渲染为 inset grouped 列表——小号灰色分组标题 + 26dp 卡片内多行 + 细分割线 + 脚注；行类型 `tap / page / pick / line / info / switch / choice`。
 - **页面骨架** `Page`：大标题 34sp / 内联标题 17sp，返回为圆形模糊按钮；`PrismCollapseState` 通过 `nestedScroll` 把大标题区与内部滚动联动——内容上滑时大标题区先收起、顶栏居中内联标题淡入，回滑到顶部重新展开；`PageColumn` 边距 16dp、节距 16dp、分组标题上留白 20dp；FAB 悬浮在 Dock 上方。
-- **间距**：移动端卡片间距 8dp（对齐 FlClash `cardSpacingOf(mobile)=8`）；卡片内边距 16dp；分组列表整组一张 26dp 卡片、行间细分隔线；权限/状态行的 trailing 只显示一种图标（已授权勾或空圈），不与导航 chevron 叠加。
+- **间距规范（`PrismSpacing` / `PrismSection`）**：页面左右 16dp；分区之间 16dp；分区标题上 20dp、下 8dp，标题与卡片紧贴（`PrismSection` / `Group` 同一套）；卡片之间 8dp（对齐 FlClash `cardSpacingOf(mobile)=8`）；卡片内边距 16dp；分组列表整组一张 26dp 卡片、行间细分隔线；权限/状态行的 trailing 只显示一种图标（已授权勾或空圈），不与导航 chevron 叠加。
+- **窗口 Insets**：MainActivity / SettingsActivity 声明 `adjustResize`；`PrismDialog` 使用 `decorFitsSystemWindows=false` + `safeDrawing` 避开刘海/挖孔与输入法；Live 全屏覆盖层使用 `WindowInsets.safeDrawing`（顶部避让挖孔、底部取 IME/导航栏较大值），输入法弹出时键盘面板保持在输入法正上方。
 
 ## 页面迁移
 

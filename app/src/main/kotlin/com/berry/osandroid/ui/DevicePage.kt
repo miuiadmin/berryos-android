@@ -32,9 +32,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -977,7 +983,10 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
         }
 
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1014,6 +1023,7 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                             else -> L.z("正在连接", "Connecting")
                         },
                         style = PrismType.labelLargeEmphasized,
+                        color = Color.White,
                         maxLines = 1,
                     )
                 }
@@ -1023,7 +1033,11 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(12.dp),
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1097,12 +1111,17 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                             },
                             size = 42.dp,
                         )
-                        PrismButton(
-                            "Esc",
-                            { rfb.typeKey(RfbClient.KEY_ESCAPE) },
-                            kind = PrismButtonKind.TONAL,
-                            height = 42.dp,
-                        )
+                        Box(
+                            Modifier
+                                .height(42.dp)
+                                .clip(PrismShapes.full)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .prismClickable(PrismShapes.full, true, Role.Button) { rfb.typeKey(RfbClient.KEY_ESCAPE) }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Esc", style = PrismType.callout, color = Color.White)
+                        }
                     }
                 }
             }

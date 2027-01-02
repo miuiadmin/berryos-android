@@ -26,8 +26,8 @@ android {
         applicationId = "com.berry.osandroid"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10008
-        versionName = "0.3.6"
+        versionCode = 10009
+        versionName = "0.3.7"
         buildToolsVersion = "37.0.0"
     }
     compileOptions {
