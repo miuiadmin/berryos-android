@@ -57,7 +57,12 @@ fun LicensesScreen(onBack: () -> Unit) {
     var doc by remember { mutableStateOf<LicenseDoc?>(null) }
     BackHandler { if (doc != null) doc = null else onBack() }
 
-    val current = doc
+    PrismPageTransition(
+        targetState = doc,
+        isForward = { init, target -> init == null && target != null },
+        stateKey = { it?.asset ?: "licenses:index" },
+        label = "licenses-doc",
+    ) { current ->
     if (current == null) {
         Page(L.z("开源许可", "Open-source licenses"), onBack) { pad ->
             PageColumn(pad) {
@@ -201,6 +206,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 private fun openUrl(ctx: Context, url: String) {

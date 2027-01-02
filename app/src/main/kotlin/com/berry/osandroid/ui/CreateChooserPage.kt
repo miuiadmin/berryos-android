@@ -1,6 +1,7 @@
 package com.berry.osandroid.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,19 +65,27 @@ fun CreateChooserPage(
                 ),
                 value = mode,
             ) { mode = it }
-            when (mode) {
-                "online" -> OnlineCreateSection(
-                    downloads = downloads,
-                    onReview = onReviewDownload,
-                    onOnlinePage = onOnlinePage,
-                )
-                else -> ImportCreateSection(
-                    images = sorted,
-                    containers = containers,
-                    onImport = onImport,
-                    onCreate = onCreate,
-                    onSwitchOnline = { mode = "online" },
-                )
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = { PrismMotion.siblingTransitionSpec(forward = targetState == "online") },
+                label = "create-mode",
+            ) { currentMode ->
+                Column(verticalArrangement = Arrangement.spacedBy(PrismSpacing.sectionGap)) {
+                    when (currentMode) {
+                        "online" -> OnlineCreateSection(
+                            downloads = downloads,
+                            onReview = onReviewDownload,
+                            onOnlinePage = onOnlinePage,
+                        )
+                        else -> ImportCreateSection(
+                            images = sorted,
+                            containers = containers,
+                            onImport = onImport,
+                            onCreate = onCreate,
+                            onSwitchOnline = { mode = "online" },
+                        )
+                    }
+                }
             }
         }
     }

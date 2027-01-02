@@ -210,7 +210,13 @@ fun DevicePage(
             )
         }
     }
-    when (sub) {
+    PrismPageTransition(
+        targetState = sub,
+        isForward = { init, target -> init.isEmpty() && target.isNotEmpty() },
+        stateKey = { "device:${c.id}/$it" },
+        label = "device-sub",
+    ) { pageKey ->
+    when (pageKey) {
         "perf" -> PerfPage(
             c, store, active,
             onBack = { sub = "" },
@@ -339,6 +345,7 @@ fun DevicePage(
                 }
             }
         }
+    }
     }
 }
 

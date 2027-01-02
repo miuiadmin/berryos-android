@@ -82,6 +82,7 @@ import com.berry.osandroid.ui.PrismAlertActions
 import com.berry.osandroid.ui.PrismButton
 import com.berry.osandroid.ui.PrismButtonKind
 import com.berry.osandroid.ui.PrismDialog
+import com.berry.osandroid.ui.PrismMotion
 import com.berry.osandroid.ui.PrismNavHighlightStore
 import com.berry.osandroid.ui.PrismNavigationDock
 import com.berry.osandroid.ui.PrismType
@@ -242,18 +243,14 @@ class MainActivity : ComponentActivity() {
         }
         val stopContainer: (Container) -> Unit = { c -> engine.stop(c.id) }
 
-        // prism_ui 风格页面转场：边缘推入 + 柔和的淡入淡出。
+        // Berry Design 标准页面转场：视差边缘推入 + 柔和淡入淡出 + 导航行高亮驻留。
         val navHighlightStore = remember { PrismNavHighlightStore() }
-        val fade = tween<Float>(220)
-        val slide = tween<IntOffset>(320)
         CompositionLocalProvider(LocalPrismNavHighlight provides navHighlightStore) {
         AnimatedContent(
             stack.toList(),
             Modifier.fillMaxSize(),
             transitionSpec = {
-                val d = if (targetState.size >= initialState.size) 1 else -1
-                (slideInHorizontally(slide) { d * it / 3 } + fadeIn(fade)) togetherWith
-                    (slideOutHorizontally(slide) { -d * it / 4 } + fadeOut(tween(180)))
+                PrismMotion.pageTransitionSpec(forward = targetState.size >= initialState.size)
             },
             contentKey = { it.last().stateKey() },
             label = "route",
@@ -410,7 +407,7 @@ class MainActivity : ComponentActivity() {
                 AnimatedContent(
                     tab,
                     Modifier.fillMaxSize(),
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = { PrismMotion.siblingTransitionSpec(forward = targetState >= initialState) },
                     label = "tab",
                 ) { k ->
                     hold.SaveableStateProvider(k) {

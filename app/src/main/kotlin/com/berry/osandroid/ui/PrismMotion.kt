@@ -3,6 +3,12 @@ package com.berry.osandroid.ui
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -41,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +83,45 @@ object PrismMotion {
     const val SWITCH_TOGGLE_MS = 280
     const val SWITCH_PRESS_MS = 150
     const val SWITCH_TAP_LIFT_MS = 180L
+
+    // Berry Design 标准页面转场参数（推入/返回视差滑移 + 柔和淡入淡出）
+    const val PAGE_SLIDE_MS = 320
+    const val PAGE_FADE_IN_MS = 220
+    const val PAGE_FADE_OUT_MS = 180
+    const val TAB_SLIDE_MS = 220
+
+    /**
+     * Berry Design 标准层级页面推入/返回转场：
+     * - 推入（forward=true）：新页自右侧 +1/3 宽柔滑推入并淡入（zIndex 置顶），旧页向左侧 -1/4 宽视差退让并淡出；
+     * - 返回（forward=false）：顶页向右侧 +1/4 宽柔滑退场（zIndex 置顶），父页自左侧 -1/3 宽视差归位并淡入。
+     */
+    fun pageTransitionSpec(forward: Boolean): ContentTransform {
+        val d = if (forward) 1 else -1
+        val slideSpec = tween<IntOffset>(PAGE_SLIDE_MS, easing = FastOutSlowInEasing)
+        val enter = slideInHorizontally(slideSpec) { (d * it) / 3 } +
+            fadeIn(tween(PAGE_FADE_IN_MS, easing = FastOutSlowInEasing))
+        val exit = slideOutHorizontally(slideSpec) { (-d * it) / 4 } +
+            fadeOut(tween(PAGE_FADE_OUT_MS, easing = FastOutSlowInEasing))
+        return ContentTransform(
+            targetContentEnter = enter,
+            initialContentExit = exit,
+            targetContentZIndex = if (forward) 1f else 0f,
+        )
+    }
+
+    /**
+     * 同级页面/分段面板轻量切换转场（Dock Tab、Segmented 内容区）：
+     * 极轻 ±6% 方向微移 + 柔和淡入淡出，与深层推入转场拉开层级区分。
+     */
+    fun siblingTransitionSpec(forward: Boolean): ContentTransform {
+        val d = if (forward) 1 else -1
+        val slideSpec = tween<IntOffset>(TAB_SLIDE_MS, easing = FastOutSlowInEasing)
+        val enter = slideInHorizontally(slideSpec) { (d * it * 0.06f).toInt() } +
+            fadeIn(tween(180, easing = FastOutSlowInEasing))
+        val exit = slideOutHorizontally(slideSpec) { (-d * it * 0.04f).toInt() } +
+            fadeOut(tween(140, easing = FastOutSlowInEasing))
+        return enter togetherWith exit
+    }
 
     const val LIFT_SNAP = 0.975f
     const val INK_ALPHA_LIGHT = 0.12f

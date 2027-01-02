@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,7 +121,7 @@ fun appVersionName(ctx: android.content.Context): String = runCatching {
         @Suppress("DEPRECATION")
         pm.getPackageInfo(ctx.packageName, 0).versionName
     }
-}.getOrNull() ?: "0.3.11"
+}.getOrNull() ?: "0.3.12"
 
 /** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
 fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {
@@ -142,6 +143,38 @@ fun stageText(stage: Stage): String = when (stage) {
     Stage.RUNNING -> L.z("运行中", "Running")
     Stage.STOPPING -> L.z("正在停止", "Stopping")
     Stage.FAILED -> L.z("未启动", "Not started")
+}
+
+/**
+ * Berry Design 统一页面转场容器：
+ * 为任意路由栈或子页状态提供一致的「视差边缘推入 + 柔和淡入淡出」转场、
+ * `SaveableStateHolder` 滚动位置/大标题折叠保持，以及 `LocalPrismScreenActive` 导航行高亮驻留联动。
+ */
+@Composable
+fun <T> PrismPageTransition(
+    targetState: T,
+    isForward: (initial: T, target: T) -> Boolean,
+    stateKey: (T) -> String,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    label: String = "berry-page",
+    content: @Composable (T) -> Unit,
+) {
+    val holder = rememberSaveableStateHolder()
+    val activeKey = stateKey(targetState)
+    AnimatedContent(
+        targetState = targetState,
+        modifier = modifier,
+        transitionSpec = { PrismMotion.pageTransitionSpec(isForward(initialState, targetState)) },
+        contentKey = { stateKey(it) },
+        label = label,
+    ) { state ->
+        val key = stateKey(state)
+        CompositionLocalProvider(LocalPrismScreenActive provides (key == activeKey)) {
+            holder.SaveableStateProvider(key) {
+                content(state)
+            }
+        }
+    }
 }
 
 /**
@@ -1266,12 +1299,7 @@ fun Steps(
         AnimatedContent(
             step,
             Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = {
-                val d = if (targetState >= initialState) 1 else -1
-                (slideInHorizontally(tween(280)) { d * it / 3 } + fadeIn(tween(200))).togetherWith(
-                    slideOutHorizontally(tween(280)) { -d * it / 3 } + fadeOut(tween(160)),
-                )
-            },
+            transitionSpec = { PrismMotion.pageTransitionSpec(targetState >= initialState) },
             label = "step",
         ) { content(it) }
         val h = 48.dp

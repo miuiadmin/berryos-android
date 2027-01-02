@@ -71,10 +71,15 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     var route by rememberSaveable { mutableStateOf("") }
-    if (route == "licenses") {
+    PrismPageTransition(
+        targetState = route,
+        isForward = { init, target -> init.isEmpty() && target.isNotEmpty() },
+        stateKey = { "settings:$it" },
+        label = "settings-sub",
+    ) { currentRoute ->
+    if (currentRoute == "licenses") {
         LicensesScreen(onBack = { route = "" })
-        return
-    }
+    } else {
     val app = ctx.applicationContext as? BerryApplication
     val noneContainers = remember { MutableStateFlow(emptyList<Container>()) }
     val noneImages = remember { MutableStateFlow<List<ImageEntry>>(emptyList()) }
@@ -225,6 +230,8 @@ fun SettingsScreen(
                 info(R.drawable.ic_phone_android, L.z("包名", "Package"), ctx.packageName)
             }
         }
+    }
+    }
     }
 }
 

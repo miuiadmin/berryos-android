@@ -91,3 +91,18 @@
   - **可拖拽底部抽屉（`PrismSheet`）**：用于多选项选择器（全部预设分辨率）、上下文菜单（容器操作）、分组列表与非破坏性表单。顶部 `28.dp` 圆角 + `36×4.dp` 居中拖拽把手 + 随拖拽衰减遮罩；向下拖过 `28%` 或快速下甩关闭，向上越界触发 `c = 0.55` 橡皮筋回弹。
   - **输入框（`PrismField`）**：最小高 `48.dp`、常态无边框、聚焦 `2.dp` 动画边框。
 - **空状态 `Nothing`**：去卡片框，画布居中（限宽 `320.dp`）、柔色底形图标 + 居中标题说明 + 紧凑操作按钮。
+
+---
+
+## 7. 页面转场规范（Berry Design Page Transition Standard）
+
+所有页面级导航统一使用 **`PrismPageTransition` + `PrismMotion.pageTransitionSpec`**，严禁出现无过渡的 0ms 硬切：
+
+| 场景 | 触发方式 | 进场动画 | 退场动画 | 层级 (`zIndex`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **深层推入（Push）** | 列表项进入子页、打开设备/许可/文档、向导下一步 | 自右侧 `+33.3%` 滑入（`320ms FastOutSlowIn`）+ 淡入（`220ms`） | 旧页向左侧 `-25%` 视差退让（`320ms`）+ 淡出（`180ms`） | 新页置顶 (`1f`) |
+| **层级返回（Pop）** | 返回键 / 手势返回 / 向导上一步 | 父页自左侧 `-33.3%` 视差归位（`320ms`）+ 淡入（`220ms`） | 顶页向右侧 `+25%` 柔滑退场（`320ms`）+ 淡出（`180ms`） | 退场顶页置顶，父页在下 (`0f`) |
+| **同级切换（Sibling）** | Dock Tab 切换、Segmented 内容区切换 | 按方向轻移 `±6%`（`220ms FastOutSlowIn`）+ 淡入（`180ms`） | 反向轻移 `∓4%` + 淡出（`140ms`） | 平级过渡 |
+
+- **状态与高亮联动**：`PrismPageTransition` 内置 `SaveableStateHolder`（自动保留父页滚动位置与大标题折叠态）及 `LocalPrismScreenActive`（与 `PrismNavHighlightStore` 联动，实现进入子页驻留高亮、返回父页 180ms 后 380ms 柔缓淡出）。
+- **跨栈映射（Berry Design 规范）**：Compose `AnimatedContent + ContentTransform` / SwiftUI `AnyTransition.asymmetric` / React `motion/react AnimatePresence` / Flutter `PageRouteBuilder + SlideTransition & FadeTransition`，全部共享同一组 `320ms / 220ms / 180ms / ±33% / ∓25%` Token。
