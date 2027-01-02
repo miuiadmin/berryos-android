@@ -20,6 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -51,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -112,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
@@ -200,40 +205,58 @@ fun Modifier.prismGlass(
     shadow: Dp = 18.dp,
 ): Modifier {
     val c = Prism.colors
-    val glass = Prism.liquidGlass
-    val shadowAlpha = if (c.dark) 0.28f else 0.085f
-    val contactAlpha = if (c.dark) 0.14f else 0.04f
-    val bg: Brush = if (glass) {
-        Brush.verticalGradient(listOf(c.glassTop, c.glassBottom))
-    } else {
-        SolidColor(c.floating)
+    return when (Prism.glassTier) {
+        PrismGlassResolved.FULL -> {
+            val shadowAlpha = if (c.dark) 0.28f else 0.085f
+            val contactAlpha = if (c.dark) 0.14f else 0.04f
+            val bg = Brush.verticalGradient(listOf(c.glassTop, c.glassBottom))
+            val rimBrush = Brush.linearGradient(
+                colors = if (c.dark) {
+                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.14f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.42f))
+                },
+            )
+            this
+                .prismOuterShadow(
+                    shape = shape,
+                    blurRadius = shadow,
+                    offsetY = if (shadow > 10.dp) 8.dp else 4.dp,
+                    alpha = shadowAlpha,
+                    contactAlpha = contactAlpha,
+                )
+                .clip(shape)
+                .background(bg)
+                .border(0.75.dp, rimBrush, shape)
+                .border(0.5.dp, c.glassHairline, shape)
+        }
+        PrismGlassResolved.FROSTED -> {
+            this
+                .prismOuterShadow(
+                    shape = shape,
+                    blurRadius = (shadow * 0.65f).coerceAtMost(12.dp),
+                    offsetY = 4.dp,
+                    alpha = if (c.dark) 0.20f else 0.06f,
+                    contactAlpha = 0f,
+                )
+                .clip(shape)
+                .background(c.glassTop)
+                .border(0.5.dp, c.glassHairline, shape)
+        }
+        PrismGlassResolved.SOLID -> {
+            this
+                .prismOuterShadow(
+                    shape = shape,
+                    blurRadius = 6.dp,
+                    offsetY = 2.dp,
+                    alpha = if (c.dark) 0.16f else 0.045f,
+                    contactAlpha = 0f,
+                )
+                .clip(shape)
+                .background(c.floating)
+                .border(0.5.dp, c.glassHairline, shape)
+        }
     }
-    val rimBrush = Brush.linearGradient(
-        colors = if (c.dark) {
-            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.14f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.42f))
-        },
-    )
-    return this
-        .prismOuterShadow(
-            shape = shape,
-            blurRadius = shadow,
-            offsetY = if (shadow > 10.dp) 8.dp else 4.dp,
-            alpha = shadowAlpha,
-            contactAlpha = contactAlpha,
-        )
-        .clip(shape)
-        .background(bg)
-        .then(
-            if (glass) {
-                Modifier
-                    .border(0.75.dp, rimBrush, shape)
-                    .border(0.5.dp, c.glassHairline, shape)
-            } else {
-                Modifier.border(0.5.dp, c.glassHairline, shape)
-            },
-        )
 }
 
 /**
@@ -1179,6 +1202,124 @@ fun PrismAlert(
     }
 }
 
+/**
+ * 可拖拽半屏/自适应底部抽屉弹窗（Berry Design Sheet 规范）：
+ * - 用于多选项列表、分组选择、上下文菜单与非破坏性表单；居中 [PrismAlert] 仅用于简短决策与危险确认；
+ * - 顶部 28dp 圆角 + 36×4dp 拖拽把手；向下拖拽超 28% 或快速下甩收起，向上越界触发 iOS 橡皮筋回弹。
+ */
+@Composable
+fun PrismSheet(
+    onDismiss: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = Prism.colors
+    val scope = rememberCoroutineScope()
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    var sheetHeightPx by remember { mutableFloatStateOf(600f) }
+    val offsetY = remember { Animatable(900f) }
+    val scrimAlpha = remember { Animatable(0f) }
+
+    fun dismissAnimated() {
+        scope.launch {
+            launch { scrimAlpha.animateTo(0f, tween(180)) }
+            offsetY.animateTo(sheetHeightPx + 120f, tween(210))
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        launch { scrimAlpha.animateTo(1f, tween(200)) }
+        offsetY.animateTo(0f, PrismMotion.travelSpring)
+    }
+
+    Dialog(
+        onDismissRequest = { dismissAnimated() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val dragProgress = (offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(c.scrim.copy(alpha = c.scrim.alpha * scrimAlpha.value * (1f - dragProgress * 0.85f)))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { dismissAnimated() },
+            )
+
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .onSizeChanged { if (it.height > 0) sheetHeightPx = it.height.toFloat() }
+                    .graphicsLayer { translationY = offsetY.value }
+                    .prismGlass(sheetShape, shadow = 24.dp)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .pointerInput(Unit) {
+                        var lastVelocity = 0f
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                lastVelocity = dragAmount
+                                val raw = offsetY.value + dragAmount
+                                val next = if (raw < 0f) prismRubberBand(raw, 110f) else raw
+                                scope.launch { offsetY.snapTo(next) }
+                            },
+                            onDragEnd = {
+                                if (offsetY.value > sheetHeightPx * 0.28f || lastVelocity > 28f) {
+                                    dismissAnimated()
+                                } else {
+                                    scope.launch { offsetY.animateTo(0f, PrismMotion.travelSpring) }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { offsetY.animateTo(0f, PrismMotion.travelSpring) }
+                            },
+                        )
+                    }
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(c.tertiaryText.copy(alpha = 0.45f)),
+                )
+                if (title != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        title,
+                        style = PrismType.headline,
+                        color = c.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!subtitle.isNullOrEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            subtitle,
+                            style = PrismType.footnote,
+                            color = c.secondaryText,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                }
+                content()
+            }
+        }
+    }
+}
 /** 单轨胶囊进度条（已修复不确定态绘制双轨高度翻倍 Bug）。 */
 @Composable
 fun PrismProgress(
@@ -1626,7 +1767,7 @@ fun PrismNavigationDock(
     }
 }
 
-/** 分组列表标题（对齐 prism_ui `ListHeader`：原样大小写、17sp SemiBold、不叠加多余顶距）。 */
+/** 分组列表标题（原样大小写、14sp SemiBold、不叠加多余顶距）。 */
 @Composable
 fun PrismSectionHeader(
     title: String,
@@ -1642,7 +1783,7 @@ fun PrismSectionHeader(
             top = topPadding,
             bottom = PrismSpacing.sectionHeaderBottom,
         ),
-        style = PrismType.headline,
+        style = PrismType.headline.copy(fontSize = 14.sp, lineHeight = 19.sp),
         color = Prism.colors.secondaryText,
     )
 }

@@ -74,12 +74,15 @@ import com.berry.osandroid.ui.ImportSetupPage
 import com.berry.osandroid.ui.L
 import com.berry.osandroid.ui.LicensesScreen
 import com.berry.osandroid.ui.LocalPrismDockInset
+import com.berry.osandroid.ui.LocalPrismNavHighlight
+import com.berry.osandroid.ui.LocalPrismScreenActive
 import com.berry.osandroid.ui.Prism
 import com.berry.osandroid.ui.PrismAlert
 import com.berry.osandroid.ui.PrismAlertActions
 import com.berry.osandroid.ui.PrismButton
 import com.berry.osandroid.ui.PrismButtonKind
 import com.berry.osandroid.ui.PrismDialog
+import com.berry.osandroid.ui.PrismNavHighlightStore
 import com.berry.osandroid.ui.PrismNavigationDock
 import com.berry.osandroid.ui.PrismType
 import com.berry.osandroid.ui.SettingsScreen
@@ -240,8 +243,10 @@ class MainActivity : ComponentActivity() {
         val stopContainer: (Container) -> Unit = { c -> engine.stop(c.id) }
 
         // prism_ui 风格页面转场：边缘推入 + 柔和的淡入淡出。
+        val navHighlightStore = remember { PrismNavHighlightStore() }
         val fade = tween<Float>(220)
         val slide = tween<IntOffset>(320)
+        CompositionLocalProvider(LocalPrismNavHighlight provides navHighlightStore) {
         AnimatedContent(
             stack.toList(),
             Modifier.fillMaxSize(),
@@ -254,6 +259,8 @@ class MainActivity : ComponentActivity() {
             label = "route",
         ) { st ->
             val route = st.last()
+            val isTopRoute = stack.lastOrNull() == route
+            CompositionLocalProvider(LocalPrismScreenActive provides isTopRoute) {
             hold.SaveableStateProvider(route.stateKey()) {
                 when (route) {
                     Route.Home -> Tabs(
@@ -363,6 +370,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
+        }
         }
     }
 

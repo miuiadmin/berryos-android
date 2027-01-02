@@ -177,15 +177,18 @@ fun DevicePage(
 
     var menu by remember(c.id) { mutableStateOf(false) }
     if (menu) {
-        PrismDialog(onDismiss = { menu = false }) {
-            Text(L.z("容器操作", "Container actions"), style = PrismType.headline, color = Prism.colors.text)
-            Spacer(Modifier.size(14.dp))
+        PrismSheet(
+            onDismiss = { menu = false },
+            title = c.name,
+            subtitle = L.z("容器操作 · 向下拖动关闭", "Container actions · swipe down to dismiss"),
+        ) {
             PrismButton(
                 L.z("重命名", "Rename"),
                 { menu = false; rename = true },
                 Modifier.fillMaxWidth(),
                 kind = PrismButtonKind.TONAL,
                 icon = R.drawable.ic_edit,
+                height = 48.dp,
             )
             Spacer(Modifier.size(8.dp))
             PrismButton(
@@ -195,6 +198,7 @@ fun DevicePage(
                 kind = PrismButtonKind.DESTRUCTIVE,
                 icon = R.drawable.ic_delete,
                 enabled = !active,
+                height = 48.dp,
             )
             Spacer(Modifier.size(8.dp))
             PrismButton(
@@ -202,6 +206,7 @@ fun DevicePage(
                 { menu = false },
                 Modifier.fillMaxWidth(),
                 kind = PrismButtonKind.PLAIN,
+                height = 44.dp,
             )
         }
     }

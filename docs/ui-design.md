@@ -1,6 +1,6 @@
-# BerryOS Android Prism 设计语言规范（Design Language Specification）
+# Berry Design（BE Design）视觉与交互规范
 
-本规范定义 BerryOS for Android 的统一视觉、动效与滚动物理语言。视觉与交互体系对标 [FlClash](https://github.com/concord-net/FlClash) 使用的 [prism_ui](https://github.com/chen08209/prism_ui)（GPL-3.0）：**iOS 级表面层级、弹性微交互与双向橡皮筋物理 + Material You 动态取色**，使用 Jetpack Compose 原生实现，不引入 Flutter 运行时。
+本规范定义 BerryOS 及 Berry 生态跨端应用的统一视觉、动效、弹窗与滚动物理语言（Android Compose 原生实现；跨端覆盖 SwiftUI / React / Flutter）。
 
 ---
 
@@ -38,11 +38,16 @@
 
 ---
 
-## 3. 阴影、边框与 Liquid Glass（`ui/PrismUi.kt`）
+## 3. 阴影、边框与液态/模糊性能分级（`ui/Prism.kt`、`ui/PrismUi.kt`）
 
 - **静态卡片零边框、零阴影**：`PrismCard`、`Joined` 默认 `border = false`、0 阴影。
 - **边框白名单**：仅允许用于 ① 输入框聚焦/报错态（常态 `0.dp`，聚焦/报错动画升至 `2.dp`）；② Liquid Glass 浮层边缘 `0.75.dp` 方向性渐变高光 + `0.5.dp` 超细外沿 hairline。
 - **外侧专属柔和投影（`Modifier.prismOuterShadow`）**：通过 `ClipOp.Difference` 镂空内部形状，只绘制形状外部的双层柔和投影，杜绝黑影穿透半透明 Liquid Glass 底色发灰。
+- **硬件自适应液态/模糊四档分级（`PrismGlassTier`）**：防止中低端机因实时模糊与多层混合掉帧发热：
+  - `AUTO`（默认自动定级）：按设备内存、`isLowRamDevice`、系统版本与省电模式自动匹配以下三档。
+  - **Tier 2 · `FULL`（完整液态）**：API 33+ 且 RAM ≥ 6 GiB、非省电 → 双层外侧柔影 + 半透明玻璃渐变 + `0.75.dp` 对角镜面高光 Rim + 透镜弹性。
+  - **Tier 1 · `FROSTED`（轻量磨砂）**：RAM 4–6 GiB 或 API 31–32 → 单 pass 轻量磨砂底 + 单层轻外影 + `0.5.dp` hairline（降低 GPU overdraw，保持 60/120fps）。
+  - **Tier 0 · `SOLID`（纯净不透明）**：低内存机（< 4 GiB / `isLowRamDevice`）或省电模式 → 纯不透明 `floating` 表面 + 极轻投影，零混合零模糊，最佳流畅度与续航。
 
 ---
 
@@ -64,6 +69,7 @@
 
 统一经 `Modifier.prismInteractiveSurface` 管理渲染顺序（`graphicsLayer` 必在 `background` 之前，禁用态整体 `0.38f`），消灭“底色纹丝不动只有文字发虚”的缺陷：
 - **`PrismPressLook.INK`**（独立卡片、分组列表行、未选中 Chip）：`200ms` 淡入淡出状态层 + `617ms` 触点扩散光波 + 滚动容器内 `90ms` 防误触延迟（快点补播短脉冲）。
+- **iOS 导航行按压驻留与返回淡出（`PrismNavHighlightStore`）**：点击进入子页面的列表行（如「开源许可」「性能与配置」「日志」）时**立即亮起并锁定按压高亮**（`0.12` Light / `0.16` Dark），推入子页期间保持驻留；返回本页后短暂停留 `180ms` 让视线锚定来源行，再经 `380ms` 柔缓淡出。
 - **`PrismPressLook.TINT`**（无底纯文本/图标按钮）：亮色淡至 `0.75f`、暗色叠加 `+20%` 纯白提亮（绝不在暗色下发黑）。
 - **`PrismPressLook.ELASTIC`**（主/次按钮、顶栏 `PrismBarButton`、FAB、Dock、色板圆点）：按 `1 + min(0.22, maxGrowth / longestSide)` 弹性膨胀（`stiffness = 311, dampingRatio = 0.593`）+ 手指微拖橡皮筋跟随 + `_liftSnap = 0.975f` 峰值保持。
 - **组件专属物理**：
@@ -77,8 +83,11 @@
 
 - **悬浮 Scroll-Under 顶栏**：`Page` 使用 `Box` 叠层，滚动内容直接穿过顶栏背后；顶栏采用 8 步 `FastOutSlowInEasing` 渐变遮罩柔和溶隐内容（无硬线）；返回与右侧操作统一为 `44.dp` `PrismBarButton`；大标题动态实测高度、松手临界阻尼自动吸附、顶部下拉时随内容同步下移防撕裂。
 - **Inset Grouped 列表**：
-  - 整组一张 `26.dp` 无边无影卡片；组内所有带图标行统一 `30.dp` `PrismBadge`（`8.dp` 圆角、`20.dp` 图标、`12.dp` 间距），确保左列严格对齐。
+  - 整组一张 `26.dp` 无边无影卡片；组内所有带图标行统一 `28.dp` `PrismBadge`（`8.dp` 圆角、`18.dp` 图标、`12.dp` 间距），确保左列严格对齐。
   - 分隔线按行 Leading 动态计算起点并在本行或相邻行按下时自动淡出隐藏。
-  - 标题 `17sp body`、副标题 `15sp subheadline`、尾部值 `17sp body`；分区标题原样大小写 `17sp SemiBold`（不再全大写 13sp）。
-- **弹窗与输入框**：`PrismDialog` 最大宽 `348.dp`、液态玻璃 + `1.12 → 1.0` 弹簧入场、`PrismAlertActions` 48dp 全胶囊自适应横排/竖排；`PrismField` 最小高 `48.dp`、常态无边框、聚焦 `2.dp` 动画边框。
+  - 排版密度校准：标题 `15.5sp body`、副标题与键值 `13.5sp subheadline`、分区标题 `14sp SemiBold`；`Rows.info` 按中英文视觉宽度自动决定单行右对齐或两行展示，杜绝标题与值被截断。
+- **弹窗与抽屉分级规范（Alert vs. Draggable Bottom Sheet）**：
+  - **居中真弹窗（`PrismAlert` / `PrismDialog`）**：仅用于高注意力打断决策、危险操作二次确认（删除/停止）与单字段快捷输入（`Ask`）。最大宽 `348.dp`、`34.dp` 圆角、液态玻璃 + `1.12 → 1.0` 弹簧入场、`PrismAlertActions` `48.dp` 全胶囊自适应横/竖排。
+  - **可拖拽底部抽屉（`PrismSheet`）**：用于多选项选择器（全部预设分辨率）、上下文菜单（容器操作）、分组列表与非破坏性表单。顶部 `28.dp` 圆角 + `36×4.dp` 居中拖拽把手 + 随拖拽衰减遮罩；向下拖过 `28%` 或快速下甩关闭，向上越界触发 `c = 0.55` 橡皮筋回弹。
+  - **输入框（`PrismField`）**：最小高 `48.dp`、常态无边框、聚焦 `2.dp` 动画边框。
 - **空状态 `Nothing`**：去卡片框，画布居中（限宽 `320.dp`）、柔色底形图标 + 居中标题说明 + 紧凑操作按钮。

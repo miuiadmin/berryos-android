@@ -1,6 +1,9 @@
 package com.berry.osandroid.ui
 
+import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -38,7 +41,8 @@ object AppState {
     var gitlabProject by mutableStateOf("")
     var colorStyle by mutableStateOf(PrismColorStyle.VIVID)
     var primarySeed by mutableStateOf(0xFFF44847L)
-    var liquidGlass by mutableStateOf(true)
+    var glassTier by mutableStateOf(PrismGlassTier.AUTO)
+    val liquidGlass: Boolean get() = glassTier != PrismGlassTier.SOLID
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -49,7 +53,14 @@ object AppState {
         gitlabProject = p.getString("gitlab_project", "") ?: ""
         colorStyle = PrismColorStyle.fromKey(p.getString("color_style", "vivid"))
         primarySeed = p.getLong("primary_seed", 0xFFF44847L)
-        liquidGlass = p.getBoolean("liquid_glass", true)
+        val savedTier = p.getString("glass_tier", null)
+        glassTier = if (savedTier != null) {
+            PrismGlassTier.fromKey(savedTier)
+        } else if (p.contains("liquid_glass") && !p.getBoolean("liquid_glass", true)) {
+            PrismGlassTier.SOLID
+        } else {
+            PrismGlassTier.AUTO
+        }
         val code = p.getString("lang", null)
         L.lang = when (code) {
             "zh" -> Lang.ZH
@@ -88,10 +99,31 @@ object AppState {
         prefs(ctx).edit().putLong("primary_seed", v).apply()
     }
 
-    fun setLiquidGlass(ctx: Context, v: Boolean) {
-        liquidGlass = v
-        prefs(ctx).edit().putBoolean("liquid_glass", v).apply()
+    fun setGlassTier(ctx: Context, v: PrismGlassTier) {
+        glassTier = v
+        prefs(ctx).edit().putString("glass_tier", v.key).apply()
     }
+
+    fun setLiquidGlass(ctx: Context, v: Boolean) {
+        setGlassTier(ctx, if (v) PrismGlassTier.AUTO else PrismGlassTier.SOLID)
+    }
+}
+
+/** 根据当前 Android 设备 RAM、低内存标志、API 等级与省电模式自动评估建议的液态玻璃档位。 */
+fun detectDeviceGlassTier(ctx: Context, pref: PrismGlassTier = AppState.glassTier): PrismGlassResolved {
+    val am = runCatching { ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
+    val mi = ActivityManager.MemoryInfo()
+    am?.getMemoryInfo(mi)
+    val lowRam = am?.isLowRamDevice ?: false
+    val pm = runCatching { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
+    val powerSave = pm?.isPowerSaveMode ?: false
+    return resolveGlassTier(
+        pref = pref,
+        totalRamBytes = mi.totalMem,
+        isLowRamDevice = lowRam,
+        apiLevel = Build.VERSION.SDK_INT,
+        isPowerSaveMode = powerSave,
+    )
 }
 
 @Composable
@@ -169,8 +201,11 @@ fun BerryTheme(content: @Composable () -> Unit) {
     val insets = remember(screenWidthDp) {
         if (screenWidthDp > 402) PrismListInsets(20.dp, 20.dp) else PrismListInsets(16.dp, 16.dp)
     }
-    val tokens = remember(prism, AppState.liquidGlass, insets) {
-        PrismTokens(prism, AppState.liquidGlass, insets)
+    val resolvedGlass = remember(AppState.glassTier, ctx) {
+        detectDeviceGlassTier(ctx, AppState.glassTier)
+    }
+    val tokens = remember(prism, resolvedGlass, insets) {
+        PrismTokens(prism, resolvedGlass, insets)
     }
     val globalOverscrollFactory = remember { PrismBounceOverscrollFactory(null) }
 

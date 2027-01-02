@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -65,18 +66,20 @@ object PrismMotion {
     val dialogPopSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)    // Dialog 缩放入场
 
     const val LOOK_MORPH_MS = 200
-    const val INK_FADE_IN_MS = 120
-    const val INK_FADE_OUT_MS = 200
+    const val INK_FADE_IN_MS = 90
+    const val INK_FADE_OUT_MS = 260
+    const val NAV_RETURN_HOLD_MS = 180L
+    const val NAV_RETURN_FADE_MS = 380
     const val TINT_RELEASE_MS = 240
     const val SPARKLE_MS = 617
-    const val SCROLL_HOLD_DELAY_MS = 90L
+    const val SCROLL_HOLD_DELAY_MS = 45L
     const val SWITCH_TOGGLE_MS = 280
     const val SWITCH_PRESS_MS = 150
     const val SWITCH_TAP_LIFT_MS = 180L
 
     const val LIFT_SNAP = 0.975f
-    const val INK_ALPHA_LIGHT = 0.085f
-    const val INK_ALPHA_DARK = 0.12f
+    const val INK_ALPHA_LIGHT = 0.12f
+    const val INK_ALPHA_DARK = 0.16f
     const val TINT_LIGHT_FADE = 0.25f   // Light mode 最低 alpha = 0.75
     const val TINT_DARK_LIFT = 0.20f    // Dark mode +20% 白色提亮
     const val DISABLED_ALPHA = 0.38f
@@ -134,6 +137,33 @@ val LocalPrismPressClaim = compositionLocalOf<PrismPressClaim?> { null }
 /** 是否位于可滚动列表内部（用于启用滚动按压延迟防误触）。 */
 val LocalPrismInScrollable = compositionLocalOf { false }
 
+/** 当前页面是否处于导航栈顶（用于 iOS 导航行按压驻留，返回原页面后再柔缓淡出）。 */
+val LocalPrismScreenActive = compositionLocalOf { true }
+
+/**
+ * 跨路由导航行高亮驻留存储（提升至根路由，即使父页在 AnimatedContent 切出时被销毁，
+ * 返回父页重建时仍能精准恢复该行高亮并在停留一拍后柔缓淡出，完整还原 iOS 列表进退手感）。
+ */
+@Stable
+class PrismNavHighlightStore {
+    var pendingKey by mutableStateOf<String?>(null)
+    var leftAtMs: Long = 0L
+
+    fun mark(key: String) {
+        pendingKey = key
+        leftAtMs = System.currentTimeMillis()
+    }
+
+    fun consumeIf(key: String): Boolean {
+        if (pendingKey == key) {
+            pendingKey = null
+            return true
+        }
+        return false
+    }
+}
+
+val LocalPrismNavHighlight = compositionLocalOf<PrismNavHighlightStore?> { null }
 @Stable
 class PrismPressState(
     private val scope: CoroutineScope,
@@ -147,13 +177,21 @@ class PrismPressState(
     var sizePx by mutableStateOf(IntSize.Zero)
     var isPressed by mutableStateOf(false)
         private set
+    var heldForNavigation by mutableStateOf(false)
+        private set
+    var sawScreenLeave by mutableStateOf(false)
+        internal set
 
     private var pressJob: Job? = null
     private var sparkleJob: Job? = null
+    private var navFallbackJob: Job? = null
     private var releasing = false
 
     fun onPressDown(origin: Offset, delayInScrollable: Boolean = false) {
         if (look == PrismPressLook.NONE) return
+        navFallbackJob?.cancel()
+        heldForNavigation = false
+        sawScreenLeave = false
         touchOrigin = origin
         releasing = false
         isPressed = true
@@ -194,6 +232,7 @@ class PrismPressState(
         if (look == PrismPressLook.NONE) return
         releasing = true
         isPressed = false
+        if (heldForNavigation) return
         if (look == PrismPressLook.ELASTIC) {
             pressJob?.cancel()
             pressJob = scope.launch {
@@ -228,19 +267,63 @@ class PrismPressState(
                     }
                 }
                 PrismPressLook.INK -> {
-                    if (!cancelled && progress.value < 0.5f) {
+                    if (!cancelled) {
                         // 快速轻触补播一次短脉冲，防止滚动防误触延迟导致轻点无反馈
-                        sparkleJob?.cancel()
-                        sparkleJob = scope.launch {
-                            sparkle.snapTo(0f)
-                            sparkle.animateTo(1f, tween(PrismMotion.SPARKLE_MS, easing = LinearEasing))
+                        if (progress.value < 0.85f) {
+                            sparkleJob?.cancel()
+                            sparkleJob = scope.launch {
+                                sparkle.snapTo(0f)
+                                sparkle.animateTo(1f, tween(PrismMotion.SPARKLE_MS, easing = LinearEasing))
+                            }
+                            progress.animateTo(1f, tween(65, easing = FastOutSlowInEasing))
                         }
-                        progress.animateTo(1f, tween(70, easing = FastOutSlowInEasing))
+                        delay(90L)
                     }
-                    progress.animateTo(0f, tween(PrismMotion.INK_FADE_OUT_MS, easing = LinearEasing))
+                    progress.animateTo(0f, tween(PrismMotion.INK_FADE_OUT_MS, easing = FastOutSlowInEasing))
                 }
                 else -> Unit
             }
+        }
+    }
+
+    /** iOS 导航行点击：立即定格按压高亮并驻留，直到离开后再返回本页时柔缓淡出。 */
+    fun pinForNavigation() {
+        if (look != PrismPressLook.INK) return
+        heldForNavigation = true
+        sawScreenLeave = false
+        pressJob?.cancel()
+        navFallbackJob?.cancel()
+        pressJob = scope.launch {
+            progress.snapTo(1f)
+        }
+        // 若点击的是弹窗或外部跳转未触发栈切换，280ms 后自动柔和退场避免常亮卡死
+        navFallbackJob = scope.launch {
+            delay(280L)
+            if (heldForNavigation && !sawScreenLeave) {
+                heldForNavigation = false
+                progress.animateTo(0f, tween(PrismMotion.INK_FADE_OUT_MS, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+
+    /** 离开当前页时取消兜底定时器，保持按压高亮驻留直至返回。 */
+    fun markScreenLeft() {
+        if (!heldForNavigation) return
+        sawScreenLeave = true
+        navFallbackJob?.cancel()
+    }
+
+    /** 从子页返回本页后：短暂停留一拍（180ms）让用户看清来源行，再柔和淡出（380ms）。 */
+    fun fadeAfterReturn() {
+        if (!heldForNavigation) return
+        navFallbackJob?.cancel()
+        pressJob?.cancel()
+        pressJob = scope.launch {
+            progress.snapTo(1f)
+            delay(PrismMotion.NAV_RETURN_HOLD_MS)
+            heldForNavigation = false
+            sawScreenLeave = false
+            progress.animateTo(0f, tween(PrismMotion.NAV_RETURN_FADE_MS, easing = FastOutSlowInEasing))
         }
     }
 }
@@ -270,6 +353,8 @@ fun Modifier.prismInteractiveSurface(
     haptic: PrismHaptic = PrismHaptic.NONE,
     role: Role? = null,
     state: PrismPressState? = null,
+    holdOnNavigate: Boolean = false,
+    navHighlightKey: String? = null,
     onPressedChange: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ): Modifier = composed {
@@ -277,12 +362,39 @@ fun Modifier.prismInteractiveSurface(
     val view = LocalView.current
     val density = LocalDensity.current
     val inScrollable = LocalPrismInScrollable.current
+    val screenActive = LocalPrismScreenActive.current
+    val navStore = LocalPrismNavHighlight.current
     val parentClaim = LocalPrismPressClaim.current
     val effectiveLook = if (onClick == null || !enabled) PrismPressLook.NONE else look
     val pressState = state ?: rememberPrismPressState(effectiveLook)
     val interaction = remember { MutableInteractionSource() }
     val maxGrowthPx = with(density) { maxElasticGrowth.toPx() }
     val resolvedInk = inkColor ?: c.text
+
+    // 当父页从子页返回重建时，若本行是刚才触发跳转的行，则从 1f 驻留 180ms 后柔缓淡出
+    LaunchedEffect(navHighlightKey, screenActive) {
+        val key = navHighlightKey
+        if (screenActive && key != null && navStore != null && navStore.pendingKey == key) {
+            val elapsed = System.currentTimeMillis() - navStore.leftAtMs
+            if (elapsed > 80L) {
+                navStore.consumeIf(key)
+                pressState.pinForNavigation()
+                pressState.fadeAfterReturn()
+            }
+        }
+    }
+
+    LaunchedEffect(screenActive) {
+        if (!screenActive) {
+            pressState.markScreenLeft()
+        } else if (pressState.heldForNavigation && pressState.sawScreenLeave) {
+            pressState.fadeAfterReturn()
+        }
+    }
+
+    LaunchedEffect(pressState.isPressed, pressState.heldForNavigation) {
+        onPressedChange?.invoke(pressState.isPressed || pressState.heldForNavigation)
+    }
 
     var m: Modifier = this.onSizeChanged { pressState.sizePx = it }
 
@@ -385,13 +497,13 @@ fun Modifier.prismInteractiveSurface(
                     val startPos = down.position
                     val delayHold = inScrollable && effectiveLook != PrismPressLook.ELASTIC
                     pressState.onPressDown(startPos, delayInScrollable = delayHold)
-                    onPressedChange?.invoke(true)
                     var cancelled = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || !change.pressed) {
-                            if (change != null && change.isConsumed) cancelled = true
+                            // 注意：不能用 change.isConsumed 判取消，因为 clickable 正常点击会消费抬手事件
+                            if (change == null) cancelled = true
                             break
                         }
                         val delta = change.position - startPos
@@ -409,7 +521,6 @@ fun Modifier.prismInteractiveSurface(
                         }
                     }
                     pressState.onRelease(cancelled = cancelled)
-                    onPressedChange?.invoke(false)
                 }
             }
         }
@@ -418,6 +529,10 @@ fun Modifier.prismInteractiveSurface(
             indication = null,
             enabled = enabled,
             onClick = {
+                if (holdOnNavigate && effectiveLook == PrismPressLook.INK) {
+                    pressState.pinForNavigation()
+                    if (navHighlightKey != null) navStore?.mark(navHighlightKey)
+                }
                 view.prismHaptic(haptic)
                 onClick()
             },

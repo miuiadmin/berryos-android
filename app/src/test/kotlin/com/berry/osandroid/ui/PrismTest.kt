@@ -135,4 +135,28 @@ class PrismTest {
             assertTrue(colors.glyphInks[i] != colors.glyphPlates[i])
         }
     }
+
+    @Test
+    fun glassTierAutoGradesByHardwareAndPowerSave() {
+        assertEquals(
+            PrismGlassResolved.FULL,
+            resolveGlassTier(PrismGlassTier.AUTO, totalRamBytes = 8L shl 30, isLowRamDevice = false, apiLevel = 34, isPowerSaveMode = false),
+        )
+        assertEquals(
+            PrismGlassResolved.FROSTED,
+            resolveGlassTier(PrismGlassTier.AUTO, totalRamBytes = 4L shl 30, isLowRamDevice = false, apiLevel = 34, isPowerSaveMode = false),
+        )
+        assertEquals(
+            PrismGlassResolved.SOLID,
+            resolveGlassTier(PrismGlassTier.AUTO, totalRamBytes = 8L shl 30, isLowRamDevice = false, apiLevel = 35, isPowerSaveMode = true),
+        )
+        assertEquals(
+            PrismGlassResolved.SOLID,
+            resolveGlassTier(PrismGlassTier.AUTO, totalRamBytes = 3L shl 30, isLowRamDevice = true, apiLevel = 33, isPowerSaveMode = false),
+        )
+        assertEquals(
+            PrismGlassResolved.FROSTED,
+            resolveGlassTier(PrismGlassTier.FROSTED, totalRamBytes = 12L shl 30, isLowRamDevice = false, apiLevel = 35, isPowerSaveMode = false),
+        )
+    }
 }

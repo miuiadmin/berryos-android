@@ -57,14 +57,11 @@ fun ResolutionGroup(
     }
 
     if (showAllPresets) {
-        PrismDialog(onDismiss = { showAllPresets = false }) {
-            Text(
-                L.z("全部预设分辨率", "All resolution presets"),
-                style = PrismType.headline,
-                color = Prism.colors.text,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(14.dp))
+        PrismSheet(
+            onDismiss = { showAllPresets = false },
+            title = L.z("全部预设分辨率", "All resolution presets"),
+            subtitle = L.z("向下拖动可关闭 · 选择后自动应用", "Swipe down to dismiss · applies automatically"),
+        ) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -99,14 +96,7 @@ fun ResolutionGroup(
                     onChange(mode)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            PrismButton(
-                L.z("关闭", "Close"),
-                { showAllPresets = false },
-                Modifier.fillMaxWidth(),
-                kind = PrismButtonKind.TONAL,
-                height = 46.dp,
-            )
+            Spacer(Modifier.height(10.dp))
         }
     }
 

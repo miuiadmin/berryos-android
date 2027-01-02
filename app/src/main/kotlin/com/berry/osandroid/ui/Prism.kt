@@ -98,6 +98,51 @@ data class PrismColors(
     val glyphInks: List<Color>,
 )
 
+/**
+ * 液态玻璃与模糊性能分级（Berry Design 硬件自适应规范）：
+ * - [AUTO]：按内存/系统版本/省电状态自动定级，防止低端机掉帧
+ * - [FULL]：Tier 2 完整液态玻璃（高光 rim + 双层外侧柔影 + 透镜弹性 + 透明磨砂）
+ * - [FROSTED]：Tier 1 轻量磨砂（单 pass 半透明渐变 + 轻外影，兼顾质感与 60/120fps）
+ * - [SOLID]：Tier 0 纯净不透明（零透明混合零模糊，最佳帧率与续航）
+ */
+enum class PrismGlassTier(val key: String, val zh: String, val en: String) {
+    AUTO("auto", "自动", "Auto"),
+    FULL("full", "完整液态", "Full"),
+    FROSTED("frosted", "轻量磨砂", "Frosted"),
+    SOLID("solid", "纯净", "Solid");
+
+    companion object {
+        fun fromKey(key: String?): PrismGlassTier =
+            entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+/** 实际生效的材质渲染档位。 */
+enum class PrismGlassResolved(val zh: String, val en: String) {
+    FULL("完整液态", "Full"),
+    FROSTED("轻量磨砂", "Frosted"),
+    SOLID("纯净", "Solid"),
+}
+
+/** 纯函数硬件定级（便于单测与跨平台对齐）：API 33+ 且 ≥6GiB 非省电→FULL；≥4GiB→FROSTED；其余→SOLID。 */
+fun resolveGlassTier(
+    pref: PrismGlassTier,
+    totalRamBytes: Long,
+    isLowRamDevice: Boolean,
+    apiLevel: Int,
+    isPowerSaveMode: Boolean,
+): PrismGlassResolved = when (pref) {
+    PrismGlassTier.FULL -> PrismGlassResolved.FULL
+    PrismGlassTier.FROSTED -> PrismGlassResolved.FROSTED
+    PrismGlassTier.SOLID -> PrismGlassResolved.SOLID
+    PrismGlassTier.AUTO -> when {
+        isLowRamDevice || isPowerSaveMode -> PrismGlassResolved.SOLID
+        apiLevel >= 33 && totalRamBytes >= (6L shl 30) -> PrismGlassResolved.FULL
+        totalRamBytes >= (4L shl 30) -> PrismGlassResolved.FROSTED
+        else -> PrismGlassResolved.SOLID
+    }
+}
+
 @Immutable
 data class PrismListInsets(
     val pageMargin: Dp = 16.dp,
@@ -107,12 +152,14 @@ data class PrismListInsets(
 @Immutable
 data class PrismTokens(
     val colors: PrismColors,
-    val liquidGlass: Boolean,
+    val glassTier: PrismGlassResolved = PrismGlassResolved.FULL,
     val listInsets: PrismListInsets = PrismListInsets(),
-)
+) {
+    val liquidGlass: Boolean get() = glassTier != PrismGlassResolved.SOLID
+}
 
 val LocalPrism = staticCompositionLocalOf {
-    PrismTokens(prismColors(Color(0xFFF44847), false, PrismColorStyle.VIVID, null), true)
+    PrismTokens(prismColors(Color(0xFFF44847), false, PrismColorStyle.VIVID, null), PrismGlassResolved.FULL)
 }
 
 object Prism {
@@ -123,6 +170,10 @@ object Prism {
     val liquidGlass: Boolean
         @Composable
         get() = LocalPrism.current.liquidGlass
+
+    val glassTier: PrismGlassResolved
+        @Composable
+        get() = LocalPrism.current.glassTier
 
     val insets: PrismListInsets
         @Composable
@@ -374,25 +425,25 @@ object PrismShapes {
     val full: Shape = CircleShape
 }
 
-/** iOS Dynamic Type 尺度的 Compose 规范（prism_ui typography.dart）。 */
+/** Berry Design 排版阶梯（针对中英文混排高分屏校准，清爽不拥挤）。 */
 object PrismType {
     private val family = FontFamily.Default
-    val display = TextStyle(fontFamily = family, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-    val largeTitle = TextStyle(fontFamily = family, fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-    val title1 = TextStyle(fontFamily = family, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
-    val pageTitle = TextStyle(fontFamily = family, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
-    val title2 = TextStyle(fontFamily = family, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp)
-    val title3 = TextStyle(fontFamily = family, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val headline = TextStyle(fontFamily = family, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
-    val body = TextStyle(fontFamily = family, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val callout = TextStyle(fontFamily = family, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val subheadline = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val button = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
-    val footnote = TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val caption1 = TextStyle(fontFamily = family, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val caption2 = TextStyle(fontFamily = family, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val display = TextStyle(fontFamily = family, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+    val largeTitle = TextStyle(fontFamily = family, fontSize = 31.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+    val title1 = TextStyle(fontFamily = family, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val pageTitle = TextStyle(fontFamily = family, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+    val title2 = TextStyle(fontFamily = family, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp)
+    val title3 = TextStyle(fontFamily = family, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val headline = TextStyle(fontFamily = family, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
+    val body = TextStyle(fontFamily = family, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val callout = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val subheadline = TextStyle(fontFamily = family, fontSize = 13.5.sp, lineHeight = 18.5.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val button = TextStyle(fontFamily = family, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+    val footnote = TextStyle(fontFamily = family, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val caption1 = TextStyle(fontFamily = family, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val caption2 = TextStyle(fontFamily = family, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
     val dockLabel = TextStyle(fontFamily = family, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp)
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
 
     // 兼容旧页面排版名（统一映射至 iOS/prism_ui 尺度）
     val displayLarge = display

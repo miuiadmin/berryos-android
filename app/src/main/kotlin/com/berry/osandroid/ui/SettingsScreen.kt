@@ -171,11 +171,27 @@ fun SettingsScreen(
                         }
                     }
                 }
-                switch(
-                    R.drawable.ic_layers, L.z("液态玻璃", "Liquid glass"),
-                    L.z("悬浮导航栏、顶栏按钮与弹窗的半透明玻璃质感", "Translucent glass for the dock, bar buttons and dialogs"),
-                    AppState.liquidGlass,
-                ) { AppState.setLiquidGlass(ctx, it) }
+                val resolvedTier = Prism.glassTier
+                custom(
+                    R.drawable.ic_layers,
+                    L.z("液态与模糊分级", "Glass & blur tier"),
+                    if (AppState.glassTier == PrismGlassTier.AUTO) {
+                        L.z(
+                            "自动适配本机硬件 · 当前生效：${resolvedTier.zh}",
+                            "Auto-graded for this device · active: ${resolvedTier.en}",
+                        )
+                    } else {
+                        L.z(
+                            "手动指定：${resolvedTier.zh}（低端机或省电建议选自动或纯净）",
+                            "Manual: ${resolvedTier.en} (Auto or Solid recommended for low-RAM / battery)",
+                        )
+                    },
+                ) {
+                    PrismChoiceFlow(
+                        options = PrismGlassTier.entries.map { it to L.z(it.zh, it.en) },
+                        now = AppState.glassTier,
+                    ) { AppState.setGlassTier(ctx, it) }
+                }
             }
 
             Group(L.z("语言", "Language")) {
@@ -196,18 +212,12 @@ fun SettingsScreen(
 
             Group(L.z("引擎", "Engine")) {
                 info(R.drawable.ic_bolt, "QEMU", L.z("11.1.4 · 已打包", "11.1.4 · bundled"))
-                info(R.drawable.ic_screen_rotation, L.z("默认分辨率", "Default resolution"), L.z("640×360@60 · 每容器可调", "640×360@60 · per-container editable"))
+                info(R.drawable.ic_screen_rotation, L.z("默认分辨率", "Default resolution"), "640×360@60")
                 info(R.drawable.ic_speed, L.z("加速方式", "Acceleration"), "QEMU TCG")
                 info(R.drawable.ic_layers, L.z("后台保活", "Background"), L.z("前台服务 + WakeLock", "Foreground service + wake lock"))
             }
 
-            Group(
-                L.z("关于", "About"),
-                L.z(
-                    "界面视觉语言参考 FlClash / prism_ui（GPL-3.0，Compose 重绘，无 Flutter 代码复用）；界面图标为 Material Symbols（Apache-2.0）。",
-                    "Visual language adapted from FlClash / prism_ui (GPL-3.0, redrawn in Compose, no Flutter code reused); UI icons are Material Symbols (Apache-2.0).",
-                ),
-            ) {
+            Group(L.z("关于", "About")) {
                 tap(R.drawable.ic_license, L.z("开源许可", "Open-source licenses"), L.z("QEMU GPL-2.0 · EDK2 · Termux 组件", "QEMU GPL-2.0 · EDK2 · Termux components")) {
                     if (onOpenLicenses != null) onOpenLicenses() else route = "licenses"
                 }

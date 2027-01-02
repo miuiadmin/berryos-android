@@ -117,7 +117,7 @@ fun appVersionName(ctx: android.content.Context): String = runCatching {
         @Suppress("DEPRECATION")
         pm.getPackageInfo(ctx.packageName, 0).versionName
     }
-}.getOrNull() ?: "0.3.9"
+}.getOrNull() ?: "0.3.10"
 
 /** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
 fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {
@@ -732,7 +732,7 @@ internal data class PrismRowEntry(
     val content: @Composable (PrismRowPlacement, (Boolean) -> Unit) -> Unit,
 )
 
-class Rows internal constructor() {
+class Rows @PublishedApi internal constructor() {
     internal val items = ArrayList<PrismRowEntry>()
     fun row(hasLeading: Boolean = false, content: @Composable (PrismRowPlacement, (Boolean) -> Unit) -> Unit) {
         items.add(PrismRowEntry(hasLeading, content))
@@ -741,8 +741,11 @@ class Rows internal constructor() {
 
 data class PrismRowPlacement(val first: Boolean, val last: Boolean)
 
+/**
+ * 必须为 `inline`，避免 Compose 在 `rows` lambda 内部创建独立重组作用域并反复向同一个 `Rows.items` 追加重复行。
+ */
 @Composable
-fun Group(title: String? = null, note: String? = null, rows: @Composable Rows.() -> Unit) {
+inline fun Group(title: String? = null, note: String? = null, rows: @Composable Rows.() -> Unit) {
     val r = Rows()
     r.rows()
     Joined(title, note, r)
@@ -766,8 +769,8 @@ fun Joined(title: String?, note: String?, r: Rows) {
                         tween(120),
                         label = "prism-sep-$i",
                     )
-                    // 动态对齐该行标题左起点：有 30dp Badge 槽位则 rowPad + 30 + 12，无图标则对齐 rowPad
-                    val startInset = if (entry.hasLeading) rowPad + 42.dp else rowPad
+                    // 动态对齐该行标题左起点：有 28dp Badge 槽位则 rowPad + 28 + 12，无图标则对齐 rowPad
+                    val startInset = if (entry.hasLeading) rowPad + 40.dp else rowPad
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -799,6 +802,8 @@ private fun PrismRowShell(
     selected: Boolean = false,
     multiline: Boolean = false,
     haptic: PrismHaptic = PrismHaptic.NONE,
+    holdOnNavigate: Boolean = false,
+    navHighlightKey: String? = null,
     onPressedChange: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
@@ -809,7 +814,7 @@ private fun PrismRowShell(
     val rowPad = Prism.insets.rowHorizontal
     val resolvedPadding = padding ?: PaddingValues(
         horizontal = rowPad,
-        vertical = if (multiline) 10.dp else 14.dp,
+        vertical = if (multiline) 10.dp else 12.dp,
     )
     val selectedBg by animateColorAsState(
         if (selected) c.primary.copy(alpha = if (c.dark) 0.18f else 0.08f) else Color.Transparent,
@@ -821,7 +826,7 @@ private fun PrismRowShell(
     Row(
         Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = if (multiline) 56.dp else 52.dp)
+            .defaultMinSize(minHeight = if (multiline) 54.dp else 48.dp)
             .prismInteractiveSurface(
                 shape = RectangleShape,
                 backgroundColor = selectedBg,
@@ -829,6 +834,8 @@ private fun PrismRowShell(
                 enabled = enabled,
                 inkColor = c.text,
                 haptic = haptic,
+                holdOnNavigate = holdOnNavigate,
+                navHighlightKey = navHighlightKey,
                 onPressedChange = onPressedChange,
                 onClick = onClick,
             )
@@ -859,9 +866,11 @@ fun Rows.tap(
         placement = p,
         enabled = enabled,
         multiline = below != null,
+        holdOnNavigate = showChevron,
+        navHighlightKey = if (showChevron) "tap:$title" else null,
         onPressedChange = onPress,
         onClick = onClick,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp, danger = danger) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp, danger = danger) } },
         trailing = when {
             end != null && showChevron -> {
                 {
@@ -898,9 +907,11 @@ fun Rows.page(icon: Int, title: String, below: String, onClick: () -> Unit) = ro
     PrismRowShell(
         placement = p,
         multiline = below.isNotEmpty(),
+        holdOnNavigate = true,
+        navHighlightKey = "page:$title",
         onPressedChange = onPress,
         onClick = onClick,
-        leading = { PrismBadge(icon, size = 30.dp) },
+        leading = { PrismBadge(icon, size = 28.dp) },
         trailing = { Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText) },
     ) {
         Text(title, style = PrismType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -920,7 +931,7 @@ fun Rows.pick(icon: Int, title: String, below: String, on: Boolean, enabled: Boo
         haptic = PrismHaptic.SELECTION,
         onPressedChange = onPress,
         onClick = onClick,
-        leading = { PrismBadge(icon, size = 30.dp, selected = on) },
+        leading = { PrismBadge(icon, size = 28.dp, selected = on) },
         trailing = {
             if (on) {
                 Sign(R.drawable.ic_check_circle, null, Modifier.size(22.dp), c.primary)
@@ -941,41 +952,54 @@ fun Rows.line(icon: Int?, title: String, below: String?, badgeTone: PrismGlyphTo
     PrismRowShell(
         placement = p,
         multiline = below != null,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp, glyphTone = badgeTone) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp, glyphTone = badgeTone) } },
     ) {
         Text(title, style = PrismType.body, color = c.text)
         if (below != null) Text(below, style = PrismType.subheadline, color = c.secondaryText)
     }
 }
 
+private fun visualCharWidth(text: String): Int = text.sumOf { ch -> if (ch.code > 0x2E80) 2 else 1 }
+
 fun Rows.info(icon: Int?, title: String, value: String, mono: Boolean = false) = row(hasLeading = icon != null) { p, _ ->
     val c = Prism.colors
-    val long = value.length > 26 || '\n' in value || mono
+    // 按中英文真实视觉宽度判断是否换行，彻底消除标题被挤成「默认分...」或长值被硬切 180dp 的截断问题
+    val long = '\n' in value || mono || (visualCharWidth(title) + visualCharWidth(value) > 30)
     PrismRowShell(
         placement = p,
         multiline = long,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
-        trailing = if (long) null else {
-            {
-                Text(
-                    value,
-                    style = PrismType.body,
-                    color = c.secondaryText,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 180.dp),
-                )
-            }
-        },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp) } },
     ) {
-        Text(title, style = PrismType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (long) {
+            Text(title, style = PrismType.body, color = c.text)
             Text(
                 value,
                 style = if (mono) PrismType.mono else PrismType.subheadline,
                 color = c.secondaryText,
             )
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    style = PrismType.body,
+                    color = c.text,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    value,
+                    modifier = Modifier.weight(1f),
+                    style = PrismType.subheadline,
+                    color = c.secondaryText,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -989,7 +1013,7 @@ fun Rows.switch(icon: Int?, title: String, below: String? = null, on: Boolean, e
         haptic = if (on) PrismHaptic.TOGGLE_OFF else PrismHaptic.TOGGLE_ON,
         onPressedChange = onPress,
         onClick = { if (enabled) set(!on) },
-        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp) } },
         trailing = { PrismSwitch(on, enabled) { set(it) } },
     ) {
         Text(title, style = PrismType.body, color = c.text)
@@ -1005,7 +1029,7 @@ fun <T> Rows.choice(icon: Int?, title: String, options: List<Pair<T, String>>, n
     PrismRowShell(
         placement = p,
         multiline = true,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp) } },
         verticalAlignment = Alignment.Top,
         padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
     ) {
@@ -1022,7 +1046,7 @@ fun <T> Rows.segmented(icon: Int?, title: String, options: List<Pair<T, String>>
     PrismRowShell(
         placement = p,
         multiline = true,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp) } },
         verticalAlignment = Alignment.Top,
         padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
     ) {
@@ -1039,7 +1063,7 @@ fun Rows.custom(icon: Int?, title: String, below: String? = null, content: @Comp
     PrismRowShell(
         placement = p,
         multiline = true,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        leading = icon?.let { { PrismBadge(it, size = 28.dp) } },
         verticalAlignment = Alignment.Top,
         padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
     ) {
