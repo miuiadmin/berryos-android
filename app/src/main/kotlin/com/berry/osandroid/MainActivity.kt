@@ -23,15 +23,24 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.Surface
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,6 +71,14 @@ import com.berry.osandroid.ui.DownloadPage
 import com.berry.osandroid.ui.ImagesPage
 import com.berry.osandroid.ui.ImportSetupPage
 import com.berry.osandroid.ui.L
+import com.berry.osandroid.ui.LocalPrismDockInset
+import com.berry.osandroid.ui.Prism
+import com.berry.osandroid.ui.PrismAlert
+import com.berry.osandroid.ui.PrismButton
+import com.berry.osandroid.ui.PrismButtonKind
+import com.berry.osandroid.ui.PrismDialog
+import com.berry.osandroid.ui.PrismNavigationDock
+import com.berry.osandroid.ui.PrismType
 import com.berry.osandroid.ui.SettingsScreen
 import com.berry.osandroid.ui.Sign
 import com.berry.osandroid.ui.appVersionName
@@ -104,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BerryTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Box(Modifier.fillMaxSize().background(Prism.colors.page)) {
                     BerryApp()
                 }
             }
@@ -150,36 +167,47 @@ class MainActivity : ComponentActivity() {
             if (availableRelease != null) showUpdateDialog = true
         }
         if (showUpdateDialog && availableRelease != null) {
-            AlertDialog(
-                onDismissRequest = { showUpdateDialog = false },
-                icon = { Sign(R.drawable.ic_download) },
-                title = { Text(L.z("发现新版本 v${availableRelease.version}", "Update v${availableRelease.version} available")) },
-                text = {
-                    val current = updateInfo.currentVersion.ifBlank { appVersionName(ctx) }
-                    val notes = availableRelease.notes.take(600).trim()
+            val current = updateInfo.currentVersion.ifBlank { appVersionName(ctx) }
+            val notes = availableRelease.notes.take(900).trim()
+            PrismDialog(onDismiss = { showUpdateDialog = false }) {
+                Sign(R.drawable.ic_download, null, Modifier.size(34.dp), Prism.colors.primary)
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    L.z("发现新版本 v${availableRelease.version}", "Update v${availableRelease.version} available"),
+                    style = PrismType.headline,
+                    color = Prism.colors.text,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.size(8.dp))
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         buildString {
                             append(L.z("当前版本 v$current，GitHub 上已有 v${availableRelease.version}。", "Installed v$current; v${availableRelease.version} is available on GitHub."))
                             if (notes.isNotEmpty()) append("\n\n").append(notes)
                             append("\n\n").append(L.z("下载进度可在「设置 → 应用更新」中查看。", "Download progress is shown in Settings → App updates."))
                         },
+                        style = PrismType.footnote,
+                        color = Prism.colors.secondaryText,
+                        textAlign = TextAlign.Center,
                     )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
+                }
+                Spacer(Modifier.size(18.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrismButton(L.z("稍后", "Later"), { showUpdateDialog = false }, Modifier.weight(1f), kind = PrismButtonKind.TONAL)
+                    PrismButton(
+                        L.z("下载并安装", "Download and install"),
+                        {
                             showUpdateDialog = false
                             updates.downloadAndInstall()
                         },
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(L.z("下载并安装", "Download and install")) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showUpdateDialog = false }, shapes = ButtonDefaults.shapes()) {
-                        Text(L.z("稍后", "Later"))
-                    }
-                },
-            )
+                        Modifier.weight(1f),
+                        kind = PrismButtonKind.FILLED,
+                    )
+                }
+            }
         }
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -209,18 +237,16 @@ class MainActivity : ComponentActivity() {
         }
         val stopContainer: (Container) -> Unit = { c -> engine.stop(c.id) }
 
-        // The same page transition as Droidmony: the new page slides in from the end of the stack,
-        // the old one slips out the other way while both fade.
-        val m = MaterialTheme.motionScheme
-        val space = m.defaultSpatialSpec<IntOffset>()
-        val fade = m.defaultEffectsSpec<Float>()
+        // prism_ui 风格页面转场：边缘推入 + 柔和的淡入淡出。
+        val fade = tween<Float>(220)
+        val slide = tween<IntOffset>(320)
         AnimatedContent(
             stack.toList(),
             Modifier.fillMaxSize(),
             transitionSpec = {
                 val d = if (targetState.size >= initialState.size) 1 else -1
-                (slideInHorizontally(space) { d * it / 4 } + fadeIn(fade)) togetherWith
-                    (slideOutHorizontally(space) { -d * it / 4 } + fadeOut(fade))
+                (slideInHorizontally(slide) { d * it / 3 } + fadeIn(fade)) togetherWith
+                    (slideOutHorizontally(slide) { -d * it / 4 } + fadeOut(tween(180)))
             },
             contentKey = { it.last().stateKey() },
             label = "route",
@@ -356,62 +382,48 @@ class MainActivity : ComponentActivity() {
     ) {
         // Each tab keeps its own scroll position and in-tab route (e.g. Settings → Licenses).
         val hold = rememberSaveableStateHolder()
-        val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-        val below = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-        Column(Modifier.fillMaxSize()) {
-            AnimatedContent(
-                tab,
-                Modifier.weight(1f).consumeWindowInsets(below),
-                transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
-                label = "tab",
-            ) { k ->
-                hold.SaveableStateProvider(k) {
-                    when (k) {
-                        0 -> ContainersPage(
-                            containers = containers,
-                            engine = engine,
-                            onOpen = onOpen,
-                            onCreate = onNewContainer,
-                            onStart = startContainer,
-                            onStop = stopContainer,
-                            onShow = onShow,
-                            onDownload = { setTab(2) },
-                        )
-                        1 -> ImagesPage(
-                            store = store,
-                            onImport = onImportLocal,
-                            onDownload = { setTab(2) },
-                            onCreate = { entry -> onOpenImage(entry.id) },
-                        )
-                        2 -> DownloadPage(downloads = downloads, onReview = onReview)
-                        else -> SettingsScreen()
+        val items = listOf(
+            R.drawable.ic_layers to L2("容器", "Containers"),
+            R.drawable.ic_image to L2("镜像", "Images"),
+            R.drawable.ic_download to L2("下载", "Download"),
+            R.drawable.ic_settings to L2("设置", "Settings"),
+        )
+        CompositionLocalProvider(LocalPrismDockInset provides 92.dp) {
+            Box(Modifier.fillMaxSize().background(Prism.colors.page)) {
+                AnimatedContent(
+                    tab,
+                    Modifier.fillMaxSize(),
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    label = "tab",
+                ) { k ->
+                    hold.SaveableStateProvider(k) {
+                        when (k) {
+                            0 -> ContainersPage(
+                                containers = containers,
+                                engine = engine,
+                                onOpen = onOpen,
+                                onCreate = onNewContainer,
+                                onStart = startContainer,
+                                onStop = stopContainer,
+                                onShow = onShow,
+                                onDownload = { setTab(2) },
+                            )
+                            1 -> ImagesPage(
+                                store = store,
+                                onImport = onImportLocal,
+                                onDownload = { setTab(2) },
+                                onCreate = { entry -> onOpenImage(entry.id) },
+                            )
+                            2 -> DownloadPage(downloads = downloads, onReview = onReview)
+                            else -> SettingsScreen()
+                        }
                     }
                 }
-            }
-            ShortNavigationBar {
-                ShortNavigationBarItem(
-                    tab == 0,
-                    { setTab(0) },
-                    { Sign(R.drawable.ic_layers, L2("容器", "Containers")) },
-                    { Text(L2("容器", "Containers")) },
-                )
-                ShortNavigationBarItem(
-                    tab == 1,
-                    { setTab(1) },
-                    { Sign(R.drawable.ic_image, L2("镜像", "Images")) },
-                    { Text(L2("镜像", "Images")) },
-                )
-                ShortNavigationBarItem(
-                    tab == 2,
-                    { setTab(2) },
-                    { Sign(R.drawable.ic_download, L2("下载", "Download")) },
-                    { Text(L2("下载", "Download")) },
-                )
-                ShortNavigationBarItem(
-                    tab == 3,
-                    { setTab(3) },
-                    { Sign(R.drawable.ic_settings, L2("设置", "Settings")) },
-                    { Text(L2("设置", "Settings")) },
+                PrismNavigationDock(
+                    items = items,
+                    selected = tab,
+                    onSelected = setTab,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }

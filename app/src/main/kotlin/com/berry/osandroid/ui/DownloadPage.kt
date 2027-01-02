@@ -1,6 +1,5 @@
 package com.berry.osandroid.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,18 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,9 +85,13 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
         subtitle = L.z("在线获取 BerryOS 镜像，一键下载并创建容器", "Get BerryOS images online in one tap"),
         large = true,
         actions = {
-            IconButton(onClick = { reload++ }, shapes = IconButtonDefaults.shapes()) {
-                Sign(R.drawable.ic_refresh, L.z("刷新", "Refresh"))
-            }
+            PrismIconButton(
+                R.drawable.ic_refresh,
+                L.z("刷新", "Refresh"),
+                { reload++ },
+                tint = Prism.colors.primary,
+                background = Prism.colors.block,
+            )
         },
     ) { pad ->
         PageColumn(pad) {
@@ -120,47 +111,51 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
             }
 
             if (source == "gitlab") {
-                Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceBright) {
-                    Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                        Text(L.z("GitLab 项目路径", "GitLab project path"), style = MaterialTheme.typography.titleMedium)
-                        OutlinedTextField(
+                PrismCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(L.z("GitLab 项目路径", "GitLab project path"), style = PrismType.headline, color = Prism.colors.text)
+                        PrismField(
                             value = gitlabProject,
                             onValueChange = { gitlabProject = it.take(160) },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("group/project 或 https://gitlab.com/group/project") },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.large,
+                            placeholder = "group/project 或 https://gitlab.com/group/project",
                         )
-                        TonalButton(L.z("保存并加载", "Save and load"), icon = R.drawable.ic_refresh) {
-                            AppState.setGitlabProject(ctx, gitlabProject)
-                            reload++
-                        }
+                        PrismButton(
+                            L.z("保存并加载", "Save and load"),
+                            {
+                                AppState.setGitlabProject(ctx, gitlabProject)
+                                reload++
+                            },
+                            kind = PrismButtonKind.FILLED,
+                            icon = R.drawable.ic_refresh,
+                        )
                         Text(
                             L.z(
                                 "GitLab 模式读取项目 Releases 中的 .img 资源链接（assets.links）；项目需把镜像作为 Release 资产发布。",
                                 "GitLab mode reads .img asset links from the project's Releases (assets.links); images must be published as release assets.",
                             ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = PrismType.footnote,
+                            color = Prism.colors.secondaryText,
                         )
                     }
                 }
             }
 
             when {
-                loading -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surfaceBright) {
+                loading -> PrismCard(
+                    Modifier.fillMaxWidth(),
+                    padding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+                ) {
                     Row(
-                        Modifier.padding(24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Busy(36.dp)
+                        Busy(32.dp)
                         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                            Text(L.z("正在获取发布列表…", "Loading releases…"), style = MaterialTheme.typography.titleMediumEmphasized)
+                            Text(L.z("正在获取发布列表…", "Loading releases…"), style = PrismType.headline, color = Prism.colors.text)
                             Text(
                                 if (source == "github") "github.com/miuiadmin/BerryOS" else "gitlab.com/${ReleaseParsers.normalizeGitLabProject(gitlabProject)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = PrismType.footnote,
+                                color = Prism.colors.secondaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -217,26 +212,18 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
             }
 
             // Direct URL
-            Text(
-                L.z("自定义链接", "Custom URL"),
-                Modifier.padding(start = 8.dp),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleSmallEmphasized,
-            )
-            Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceBright) {
-                Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+            PrismSectionHeader(L.z("自定义链接", "Custom URL"))
+            PrismCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(L.z("镜像直链（.img）", "Direct image URL (.img)"), style = PrismType.headline, color = Prism.colors.text)
+                    PrismField(
                         value = customUrl,
                         onValueChange = { customUrl = it.trim().take(500) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(L.z("镜像直链（.img）", "Direct image URL (.img)")) },
-                        placeholder = { Text("https://…/berryos.img") },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
+                        placeholder = "https://…/berryos.img",
                     )
-                    val h = ButtonDefaults.MediumContainerHeight
-                    Button(
-                        onClick = {
+                    PrismButton(
+                        L.z("下载此链接", "Download this URL"),
+                        {
                             val url = customUrl.trim()
                             if (url.isNotBlank()) {
                                 val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "image.img" }
@@ -255,15 +242,11 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                                 )
                             }
                         },
+                        Modifier.fillMaxWidth(),
+                        kind = PrismButtonKind.FILLED,
+                        icon = R.drawable.ic_download,
                         enabled = customUrl.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().heightIn(h),
-                        shapes = ButtonDefaults.shapesFor(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(R.drawable.ic_download, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                        Text(L.z("下载此链接", "Download this URL"))
-                    }
+                    )
                 }
             }
             states.values.filter { it.image.source == "custom" }.forEach { st ->
@@ -295,27 +278,25 @@ internal fun RemoteImageCard(
     val active = stage == DownloadStage.DOWNLOADING || stage == DownloadStage.VERIFYING
     val done = stage == DownloadStage.DONE
     val failed = stage == DownloadStage.FAILED
-    val s = MaterialTheme.colorScheme
-    val back by animateColorAsState(
-        when {
-            active || done -> s.primaryContainer
-            failed -> s.errorContainer
-            else -> s.surfaceBright
-        },
-        MaterialTheme.motionScheme.slowEffectsSpec(),
-        label = "dl-card",
-    )
-    val fore = when {
-        active || done -> s.onPrimaryContainer
-        failed -> s.onErrorContainer
-        else -> s.onSurface
+    val c = Prism.colors
+    val back = when {
+        failed -> c.errorContainer
+        active || done -> c.primaryContainer
+        else -> c.card
     }
-    Card(
+    val fore = when {
+        failed -> c.onErrorContainer
+        active || done -> c.onPrimaryContainer
+        else -> c.text
+    }
+    PrismCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(36.dp),
-        colors = CardDefaults.cardColors(containerColor = back, contentColor = fore),
+        shape = PrismShapes.group,
+        color = back,
+        contentColor = fore,
+        padding = androidx.compose.foundation.layout.PaddingValues(18.dp),
     ) {
-        Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Head(
                 title = editionTitle(image.edition, image.abi),
                 below = when {
@@ -327,24 +308,24 @@ internal fun RemoteImageCard(
                         image.sha256?.let { append(" · sha256 ").append(it.take(12)).append("…") }
                     }
                 },
-                circle = { Face(image.kind, active || done, 64.dp) },
+                circle = { Face(image.kind, active || done, 52.dp) },
             )
             when (stage) {
                 DownloadStage.DOWNLOADING -> {
                     val frac = state?.fraction ?: 0f
-                    LinearWavyProgressIndicator({ frac }, Modifier.fillMaxWidth())
+                    PrismProgress(frac, height = 6.dp, color = if (active || done) c.primary else c.primary)
                     val total = state?.total ?: 0L
                     val bytes = state?.bytes ?: 0L
                     val speed = state?.speedBps ?: 0L
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             "${(frac * 100).toInt()}% · ${formatBytes(bytes)} / ${if (total > 0) formatBytes(total) else "?"}",
-                            style = MaterialTheme.typography.bodyMediumEmphasized,
+                            style = PrismType.footnote.copy(fontWeight = FontWeight.SemiBold),
                         )
                         val eta = if (total > 0 && speed > 0 && bytes < total) " · " + L.z("剩余 ", "left ") + duration((total - bytes) / speed) else ""
                         Text(
                             (if (speed > 0) "${formatBytes(speed)}/s" else L.z("连接中…", "connecting…")) + eta,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = PrismType.caption1,
                             color = fore.copy(alpha = 0.8f),
                             maxLines = 1,
                         )
@@ -352,67 +333,55 @@ internal fun RemoteImageCard(
                 }
                 DownloadStage.VERIFYING -> {
                     val vp = state?.verifyProgress ?: 0f
-                    LinearWavyProgressIndicator({ vp }, Modifier.fillMaxWidth())
+                    PrismProgress(vp, height = 6.dp)
                     Text(
                         L.z("正在校验镜像… ${(vp * 100).toInt()}%", "Verifying image… ${(vp * 100).toInt()}%"),
-                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                        style = PrismType.footnote.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
                 DownloadStage.FAILED -> {
                     Text(
                         L.z(state?.errorZh ?: "下载失败", state?.errorEn ?: "download failed"),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = PrismType.footnote,
                         color = fore.copy(alpha = 0.9f),
                     )
                 }
                 DownloadStage.CANCELLED -> {
-                    Text(L.z("已取消", "Cancelled"), style = MaterialTheme.typography.bodyMedium, color = fore.copy(alpha = 0.8f))
+                    Text(L.z("已取消", "Cancelled"), style = PrismType.footnote, color = fore.copy(alpha = 0.8f))
                 }
                 else -> Unit
             }
-            val h = ButtonDefaults.MediumContainerHeight
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (active) {
-                    FilledTonalButton(
-                        onClick = onCancel,
-                        shapes = ButtonDefaults.shapesFor(h),
-                        modifier = Modifier.weight(1f).heightIn(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(R.drawable.ic_close, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                        Text(L.z("取消下载", "Cancel"))
-                    }
+                    PrismButton(
+                        L.z("取消下载", "Cancel"),
+                        onCancel,
+                        Modifier.weight(1f),
+                        kind = PrismButtonKind.TONAL,
+                        icon = R.drawable.ic_close,
+                    )
                 } else if (done) {
-                    Button(
-                        onClick = onReview,
-                        shapes = ButtonDefaults.shapesFor(h),
-                        modifier = Modifier.weight(1f).heightIn(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                        Text(L.z("创建容器", "Create container"))
-                    }
-                    FilledTonalButton(
-                        onClick = onDiscard,
-                        shapes = ButtonDefaults.shapesFor(h),
-                        modifier = Modifier.heightIn(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(R.drawable.ic_delete, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                    }
+                    PrismButton(
+                        L.z("创建容器", "Create container"),
+                        onReview,
+                        Modifier.weight(1f),
+                        kind = PrismButtonKind.FILLED,
+                        icon = R.drawable.ic_add,
+                    )
+                    PrismButton(
+                        L.z("删除", "Delete"),
+                        onDiscard,
+                        kind = PrismButtonKind.TONAL,
+                        icon = R.drawable.ic_delete,
+                    )
                 } else {
-                    Button(
-                        onClick = onDownload,
-                        shapes = ButtonDefaults.shapesFor(h),
-                        modifier = Modifier.weight(1f).heightIn(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(if (failed) R.drawable.ic_refresh else R.drawable.ic_download, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                        Text(if (failed) L.z("重试", "Retry") else L.z("下载", "Download"))
-                    }
+                    PrismButton(
+                        if (failed) L.z("重试", "Retry") else L.z("下载", "Download"),
+                        onDownload,
+                        Modifier.weight(1f),
+                        kind = PrismButtonKind.FILLED,
+                        icon = if (failed) R.drawable.ic_refresh else R.drawable.ic_download,
+                    )
                 }
             }
         }

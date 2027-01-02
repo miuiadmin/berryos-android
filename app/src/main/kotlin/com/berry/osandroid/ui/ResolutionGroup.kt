@@ -1,6 +1,5 @@
 package com.berry.osandroid.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,18 +55,14 @@ fun ResolutionGroup(
         ) { onChange(it) }
         tap(
             R.drawable.ic_edit, L.z("自定义分辨率", "Custom resolution"),
-            if (enabled) {
-                L.z("当前 ${DisplayModes.summary(canon)} · 点击输入", "Current ${DisplayModes.summary(canon)} · tap to edit")
-            } else {
-                L.z("当前 ${DisplayModes.summary(canon)} · 运行中不可修改", "Current ${DisplayModes.summary(canon)} · stop to change")
-            },
+            L.z("当前 ${DisplayModes.summary(canon)} · 点击输入", "Current ${DisplayModes.summary(canon)} · tap to edit"),
             enabled = enabled,
             end = {
                 if (canon !in DisplayModes.presets.map { it.mode }) {
                     Text(
                         L.z("自定义", "custom"),
-                        style = MaterialTheme.typography.labelMediumEmphasized,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = PrismType.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        color = Prism.colors.primary,
                     )
                 }
             },

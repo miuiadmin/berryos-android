@@ -4,26 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,10 +25,6 @@ import com.berry.osandroid.R
 import com.berry.osandroid.data.ContainerStore
 import com.berry.osandroid.data.ImageEntry
 
-/**
- * The saved image library: every downloaded and imported image lives here and can be reused to
- * create any number of containers.
- */
 @Composable
 fun ImagesPage(
     store: ContainerStore,
@@ -56,6 +38,7 @@ fun ImagesPage(
     var askDelete by remember { mutableStateOf<ImageEntry?>(null) }
     val fabExpanded by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     val sorted = remember(images) { images.sortedByDescending { it.addedAt } }
+    val c = Prism.colors
 
     askDelete?.let { entry ->
         Sure(
@@ -83,17 +66,21 @@ fun ImagesPage(
         subtitle = subtitle,
         large = true,
         actions = {
-            IconButton(onClick = onDownload, shapes = IconButtonDefaults.shapes()) {
-                Sign(R.drawable.ic_download, L.z("在线下载", "Download online"))
-            }
+            PrismIconButton(
+                R.drawable.ic_download,
+                L.z("在线下载", "Download online"),
+                onDownload,
+                tint = c.primary,
+                background = c.block,
+            )
         },
         fab = {
             if (sorted.isNotEmpty()) {
-                SmallExtendedFloatingActionButton(
-                    text = { Text(L.z("导入镜像", "Import")) },
-                    icon = { Sign(R.drawable.ic_add) },
-                    onClick = onImport,
+                PrismFab(
+                    text = L.z("导入镜像", "Import"),
+                    icon = R.drawable.ic_add,
                     expanded = fabExpanded,
+                    onClick = onImport,
                 )
             }
         },
@@ -101,8 +88,8 @@ fun ImagesPage(
         LazyColumn(
             Modifier.fillMaxSize(),
             listState,
-            PaddingValues(16.dp, p.calculateTopPadding() + 8.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (sorted.isEmpty()) {
                 item {
@@ -114,28 +101,23 @@ fun ImagesPage(
                             "Downloaded and imported raw .img images are kept here. Reuse the same image for as many containers as you like without downloading or importing it again.",
                         ),
                     ) {
-                        val h = ButtonDefaults.MediumContainerHeight
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onImport,
-                                modifier = Modifier.padding(top = 12.dp).heightIn(h),
-                                shapes = ButtonDefaults.shapesFor(h),
-                                contentPadding = ButtonDefaults.contentPaddingFor(h),
-                            ) {
-                                Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                                Text(L.z("导入镜像", "Import image"))
-                            }
-                            FilledTonalButton(
-                                onClick = onDownload,
-                                modifier = Modifier.heightIn(h),
-                                shapes = ButtonDefaults.shapesFor(h),
-                                contentPadding = ButtonDefaults.contentPaddingFor(h),
-                            ) {
-                                Sign(R.drawable.ic_download, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                                Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                                Text(L.z("在线下载", "Download online"))
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PrismButton(
+                                L.z("导入镜像", "Import image"),
+                                onImport,
+                                Modifier.fillMaxWidth(),
+                                kind = PrismButtonKind.FILLED,
+                                icon = R.drawable.ic_add,
+                                height = 48.dp,
+                            )
+                            PrismButton(
+                                L.z("在线下载", "Download online"),
+                                onDownload,
+                                Modifier.fillMaxWidth(),
+                                kind = PrismButtonKind.TONAL,
+                                icon = R.drawable.ic_download,
+                                height = 48.dp,
+                            )
                         }
                     }
                 }
@@ -163,7 +145,7 @@ fun LibraryImageCard(
     onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val s = MaterialTheme.colorScheme
+    val c = Prism.colors
     val version = entry.semver?.takeIf { it.isNotBlank() }?.let { "v$it" } ?: entry.versionTag ?: L.z("未标注版本", "unversioned")
     val source = when (entry.source) {
         "downloaded" -> {
@@ -174,53 +156,44 @@ fun LibraryImageCard(
         else -> L.z("本地导入", "Imported")
     }
     val shownName = entry.fileName.let { if (it.length > 40) it.take(37) + "…" else it }
-    Card(
+    PrismCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(36.dp),
-        colors = CardDefaults.cardColors(containerColor = s.surfaceBright, contentColor = s.onSurface),
+        shape = PrismShapes.group,
+        color = c.card,
+        padding = PaddingValues(18.dp),
     ) {
-        Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Head(
                 title = editionTitle(entry.edition, entry.abi),
                 below = "$version · ${formatBytes(entry.sizeBytes)} · $source\n$shownName",
-                circle = { Face(if (entry.abi == "x86_64") "laptop" else "phone", false, 64.dp) },
+                circle = { Face(if (entry.abi == "x86_64") "laptop" else "phone", false, 52.dp) },
             )
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(
-                    "SHA-256 ${entry.sha256.take(12)}…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = s.onSurfaceVariant,
-                )
+                Text("SHA-256 ${entry.sha256.take(12)}…", style = PrismType.caption1, color = c.secondaryText)
                 if (usedCount > 0) {
                     Text(
                         L.z("$usedCount 个容器使用中", "$usedCount container${if (usedCount == 1) "" else "s"} using"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = s.primary,
+                        style = PrismType.caption1.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        color = c.primary,
                     )
                 }
             }
-            val h = ButtonDefaults.MediumContainerHeight
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = onCreate,
-                    shapes = ButtonDefaults.shapesFor(h),
-                    modifier = Modifier.weight(1f).heightIn(h),
-                    contentPadding = ButtonDefaults.contentPaddingFor(h),
-                ) {
-                    Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                    Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                    Text(L.z("创建容器", "Create container"))
-                }
+                PrismButton(
+                    L.z("创建容器", "Create container"),
+                    onCreate,
+                    Modifier.weight(1f),
+                    kind = PrismButtonKind.FILLED,
+                    icon = R.drawable.ic_add,
+                )
                 if (onDelete != null) {
-                    FilledTonalButton(
-                        onClick = onDelete,
+                    PrismButton(
+                        L.z("删除", "Delete"),
+                        onDelete,
+                        kind = PrismButtonKind.TONAL,
+                        icon = R.drawable.ic_delete,
                         enabled = usedCount == 0,
-                        shapes = ButtonDefaults.shapesFor(h),
-                        modifier = Modifier.heightIn(h),
-                        contentPadding = ButtonDefaults.contentPaddingFor(h),
-                    ) {
-                        Sign(R.drawable.ic_delete, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                    }
+                    )
                 }
             }
         }

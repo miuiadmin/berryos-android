@@ -17,20 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -223,23 +218,23 @@ fun ImportSetupPage(
         when (IMPORT_STEPS[i]) {
             "file" -> {
                 val reading = p == null && error == null
-                val s = MaterialTheme.colorScheme
+                val s = Prism.colors
                 val cardColor by animateColorAsState(
                     when {
                         error != null -> s.errorContainer
                         p != null && valid -> s.primaryContainer
-                        else -> s.surfaceBright
+                        else -> s.card
                     },
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    tween(220),
                     label = "file card",
                 )
                 val cardFore by animateColorAsState(
                     when {
                         error != null -> s.onErrorContainer
                         p != null && valid -> s.onPrimaryContainer
-                        else -> s.onSurface
+                        else -> s.text
                     },
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    tween(220),
                     label = "file card foreground",
                 )
                 val summary = listOfNotNull(
@@ -262,12 +257,14 @@ fun ImportSetupPage(
                         else -> L.z("先在应用里复制并校验，再决定怎么运行它。", "It is copied into the app and verified before it runs.")
                     },
                 ) {
-                    Card(
+                    PrismCard(
                         Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(36.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardColor, contentColor = cardFore),
+                        shape = PrismShapes.group,
+                        color = cardColor,
+                        contentColor = cardFore,
+                        padding = PaddingValues(20.dp),
                     ) {
-                        Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Head(
                                 title = when {
                                     error != null -> L.z("读取失败", "Could not read")
@@ -294,7 +291,7 @@ fun ImportSetupPage(
                                 val frac = prog?.fraction?.coerceIn(0f, 1f)
                                 val shown by animateFloatAsState(
                                     frac ?: 0f,
-                                    WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+                                    tween(240),
                                     label = "import",
                                 )
                                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -306,19 +303,15 @@ fun ImportSetupPage(
                                         Text(
                                             prog?.let { L.z(it.phaseZh, it.phaseEn) } ?: L.z("准备读取", "Preparing"),
                                             Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = PrismType.footnote,
+                                            color = s.secondaryText,
                                         )
                                         Text(
                                             if (frac != null) "${(frac * 100).toInt()}%" else "…",
-                                            style = MaterialTheme.typography.labelLargeEmphasized,
+                                            style = PrismType.labelLargeEmphasized,
                                         )
                                     }
-                                    if (frac != null) {
-                                        LinearWavyProgressIndicator({ shown }, Modifier.fillMaxWidth())
-                                    } else {
-                                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                                    }
+                                    PrismProgress(if (frac != null) shown else null, height = 6.dp)
                                 }
                             }
                         }
@@ -478,21 +471,12 @@ fun ImportSetupPage(
                 L.z("它叫什么", "What is it called"),
                 L.z("默认名取自镜像的版本与形态，随时可以改。", "The default comes from the image's version and edition; it can be changed at any time."),
             ) {
-                OutlinedTextField(
-                    name,
-                    { nameEdited = true; name = it.take(MAX_NAME) },
-                    Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(
-                            baseHint,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.large,
+                PrismField(
+                    value = name,
+                    onValueChange = { nameEdited = true; name = it.take(MAX_NAME) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = baseHint,
+                    textStyle = PrismType.title3,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions { forward() },
                 )

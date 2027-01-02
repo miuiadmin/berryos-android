@@ -1,12 +1,12 @@
 # BerryOS for Android
 
-在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面完全采用 Droidmony 的 Material 3 Expressive 设计系统（默认 shapes/typography、Emphasized 字形、SegmentedListItem 分组行、36dp 卡片、ShortNavigationBar 四标签（容器 / 镜像 / 下载 / 设置）、分步向导、Material Symbols 图标）；Droidmony 为 AGPL-3.0，本项目独立实现并保留其版权声明。
+在 Android 手机上导入、校验、管理并真正运行 BerryOS 原始镜像（`.img`）的客户端与内嵌 QEMU 模拟器。界面视觉语言整体迁移为 **FlClash 风格 / prism_ui 设计系统**（iOS 风格连续曲率圆角 superellipse、inset grouped 分组列表、44dp 圆角胶囊按钮、iOS Dynamic Type 字号、Material You 动态取色 + vivid/tinted/soft/monochrome 四套配色、Liquid Glass 悬浮四标签导航 Dock、大标题栏与悬浮 FAB、分组表单与自定义对话框），使用 Jetpack Compose 原生重绘，未引入 Flutter 运行时；prism_ui 为 GPL-3.0，本项目独立实现其设计规范并注明参考。
 
 ## 现在能做什么
 
 | 能力 | 状态 |
 | --- | --- |
-| Material 3 Expressive 界面：容器列表卡片、设备详情、设置全屏页、中英文切换、动态取色、深浅色 | ✅ 已完成 |
+| Prism / FlClash 风格设计系统：inset grouped 分组列表、连续曲率卡片、Liquid Glass 悬浮 Dock、iOS 字号、四套配色风格（vivid / tinted / soft / monochrome）、自定义主色、动态取色、深浅色、中英文切换 | ✅ 已完成（全部页面迁移） |
 | 从系统文件选择器导入 `.img` 后复制到应用私有目录，并计算 SHA-256 | ✅ 已完成 |
 | 在线下载：下载标签页从 GitHub 官方发布 / GitLab 镜像（Releases assets.links，可填项目路径）/ 自定义直链获取 `.img`；一键下载、实时进度（字节/总量/速度/剩余时间）、可取消、自动 SHA-256 校验并进入创建向导 | ✅ 已完成 |
 | 镜像校验与识别：GPT 分区表、`BOOTAA64.EFI` / `BOOTX64.EFI`、`KERNEL.ELF`、`INITRD.BIN`、`ROOTFS.CPI`、`.berryver` 中的构建标识 / 平台等级 / 版本号，推断架构与形态（desktop / core / preview / diagnostics…） | ✅ 已完成 |
@@ -34,37 +34,21 @@
 
 ## 界面预览
 
-在 Android 15 模拟器（arm64）上实际运行的截图：
+Prism / FlClash 风格全面迁移后在 Android 15 arm64 模拟器上的实际截图（新界面）：
 
-| 容器主页（卡片 / FAB / 四标签导航） | 导入与创建向导（6 步，波浪进度条） |
+| 容器主页（悬浮 Liquid Glass Dock + Prism 卡片） | 设置（四套配色 / 主色 / 液态玻璃） |
 | --- | --- |
-| ![home](docs/screenshots/home.png) | ![setup](docs/screenshots/setup.png) |
+| ![home](docs/screenshots/prism-home.png) | ![settings](docs/screenshots/prism-settings.png) |
 
-| 镜像库（下载/导入的镜像，可重复创建容器） | 新建容器来源选择（导入 / 镜像库 vs 在线下载） |
+| 镜像库 | 下载标签页 |
 | --- | --- |
-| ![images](docs/screenshots/images.png) | ![create](docs/screenshots/create.png) |
+| ![images](docs/screenshots/prism-images.png) | ![download](docs/screenshots/prism-download.png) |
 
-分辨率可编辑（9 组内置组合 + 自定义 `宽x高[@Hz]`，创建向导与设备「性能与配置」均可改）：
-
-![resolution](docs/screenshots/resolution.png)
-
-| 设备详情（状态卡 + 分组圆角列表） | 设置标签页（连接式选项 + 开关） |
+| 设备详情（inset grouped 列表） | 性能与配置（横竖屏分辨率胶囊） |
 | --- | --- |
-| ![device](docs/screenshots/device.png) | ![settings](docs/screenshots/settings.png) |
+| ![device](docs/screenshots/prism-device.png) | ![perf](docs/screenshots/prism-perf.png) |
 
-| 下载标签页（GitHub / GitLab / 直链，一键下载） | 下载进度（速度 · 剩余时间 · 可取消） |
-| --- | --- |
-| ![download](docs/screenshots/download.png) | ![download progress](docs/screenshots/download-progress.png) |
-
-真机式的实时画面上：内嵌 QEMU 启动真实 `berryos-0.2.1-beta.23-desktop-arm64.img`（Android 15 arm64 模拟器实测，默认 1920×1080@60）：
-
-| BerryOS 桌面（应用内实时画面） | 点开“文件”应用 |
-| --- | --- |
-| ![live desktop](docs/screenshots/live-desktop.png) | ![live files](docs/screenshots/live-files.png) |
-
-| 打开“终端”并用应用内软键盘输入 `echo hi` | x86_64 `core-preview` 镜像（mini shell，软键盘输入 `help`） |
-| --- | --- |
-| ![live terminal](docs/screenshots/live-terminal.png) | ![live x86](docs/screenshots/live-x86-preview.png) |
+旧版 Material 3 Expressive 截图（`home.png` / `setup.png` / `images.png` / `resolution.png` / `device.png` / `settings.png` 等）保留用于历史对照。
 
 ## 合规与第三方许可
 
@@ -112,9 +96,11 @@ app/src/main/kotlin/com/berry/osandroid/
   engine/EngineAssets.kt   首次启动释放内置引擎 libs / 固件 / share
   engine/RfbClient.kt      最小 RFB 3.8 客户端（Raw + DesktopSize、指针/键盘事件）
   data/DataDisk.kt         16 MiB FAT16 桌面数据盘生成（与 tools/core_data.py 同形）
-  ui/Theme.kt              Material 3 Expressive 主题、语言与设置状态
-  ui/Kit.kt                页面骨架、分组列表、步骤条、对话框等组件
-  ui/Glyph.kt              Canvas 绘制的 24×24 线性图标
+  ui/Prism.kt              Prism 设计系统：四套配色风格、连续曲率形状、iOS 字号、动态取色 token
+  ui/PrismUi.kt            Prism 组件：卡片、胶囊按钮、开关、选项、输入框、弹窗、进度、悬浮 Dock
+  ui/Theme.kt              Prism 主题、语言与外观设置状态（动态取色 / 配色风格 / 主色 / 液态玻璃）
+  ui/Kit.kt                Prism 页面骨架、inset grouped 分组列表、步骤条、对话框等
+  ui/Glyph.kt              Material Symbols 图标封装
   ui/ContainersPage.kt     容器卡片网格 + 底部导航
   ui/ImagesPage.kt         镜像库列表（创建容器 / 占用保护 / 删除 / 导入）
   ui/CreateChooserPage.kt  新建容器来源选择（导入 / 镜像库 vs 在线 GitHub 镜像）
@@ -124,7 +110,7 @@ app/src/main/kotlin/com/berry/osandroid/
   ui/DevicePage.kt         设备详情、日志、存储、关于、全屏显示
   ui/SettingsScreen.kt     设置页（外观、语言、权限、存储、引擎、应用更新、关于）
 app/src/test/...            ImageInspector / DataDisk / RemoteSources / AppUpdate 单元测试
-docs/ui-design.md           界面设计说明（对标 Droidmony 的布局学习笔记）
+docs/ui-design.md           Prism / FlClash 风格界面设计说明
 docs/engine-plan.md         启动引擎与设备桥接的分阶段方案
 ```
 

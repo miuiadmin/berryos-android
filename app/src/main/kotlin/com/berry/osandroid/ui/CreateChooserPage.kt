@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,28 +99,23 @@ private fun ImportCreateSection(
                 "Import a raw .img image from the device or download one online; it is saved in the library and can be reused for more containers.",
             ),
         ) {
-            val h = ButtonDefaults.MediumContainerHeight
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onImport,
-                    modifier = Modifier.padding(top = 12.dp).heightIn(h),
-                    shapes = ButtonDefaults.shapesFor(h),
-                    contentPadding = ButtonDefaults.contentPaddingFor(h),
-                ) {
-                    Sign(R.drawable.ic_add, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                    Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                    Text(L.z("从设备导入镜像", "Import from device"))
-                }
-                FilledTonalButton(
-                    onClick = onSwitchOnline,
-                    modifier = Modifier.heightIn(h),
-                    shapes = ButtonDefaults.shapesFor(h),
-                    contentPadding = ButtonDefaults.contentPaddingFor(h),
-                ) {
-                    Sign(R.drawable.ic_download, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-                    Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(h)))
-                    Text(L.z("改为在线下载", "Choose online instead"))
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrismButton(
+                    L.z("从设备导入镜像", "Import from device"),
+                    onImport,
+                    Modifier.fillMaxWidth(),
+                    kind = PrismButtonKind.FILLED,
+                    icon = R.drawable.ic_add,
+                    height = 48.dp,
+                )
+                PrismButton(
+                    L.z("改为在线下载", "Choose online instead"),
+                    onSwitchOnline,
+                    Modifier.fillMaxWidth(),
+                    kind = PrismButtonKind.TONAL,
+                    icon = R.drawable.ic_download,
+                    height = 48.dp,
+                )
             }
         }
         return
@@ -171,19 +160,21 @@ private fun OnlineCreateSection(
         }
     }
     when {
-        loading -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surfaceBright) {
+        loading -> PrismCard(
+            Modifier.fillMaxWidth(),
+            padding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        ) {
             Row(
-                Modifier.padding(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Busy(36.dp)
+                Busy(32.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                    Text(L.z("正在获取 GitHub 发布列表…", "Loading GitHub releases…"), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(L.z("正在获取 GitHub 发布列表…", "Loading GitHub releases…"), style = PrismType.headline, color = Prism.colors.text)
                     Text(
                         "github.com/miuiadmin/BerryOS",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = PrismType.footnote,
+                        color = Prism.colors.secondaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

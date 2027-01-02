@@ -15,13 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,35 +61,40 @@ fun LicensesScreen(onBack: () -> Unit) {
     if (current == null) {
         Page(L.z("开源许可", "Open-source licenses"), onBack) { pad ->
             PageColumn(pad) {
-                // Droidmony's licence card: the app, what it ships, and the two ways onward.
-                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(36.dp), MaterialTheme.colorScheme.primaryContainer) {
-                    Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
+                PrismCard(
+                    Modifier.fillMaxWidth(),
+                    shape = PrismShapes.group,
+                    color = Prism.colors.primaryContainer,
+                    contentColor = Prism.colors.onPrimaryContainer,
+                    padding = PaddingValues(22.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         Head(
                             "BerryOS Android",
                             "QEMU 11.1.4 · GPL-2.0 · EDK2 · Termux · Apache-2.0",
-                            { Art(R.drawable.ic_license, 64.dp, true) },
+                            { Art(R.drawable.ic_license, 52.dp, true) },
                         )
                         Text(
                             L.z(
                                 "随应用分发 QEMU、UEFI 固件与 Termux 运行库，各组件按各自的许可证分发；第三方声明与许可证原文见下。",
                                 "The app bundles QEMU, UEFI firmware and the Termux runtime, each under its own license; the third-party notices and license texts are below.",
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = PrismType.subheadline,
+                            color = Prism.colors.onPrimaryContainer,
                         )
-                        val h = ButtonDefaults.MediumContainerHeight
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { doc = DOCS.first() },
-                                modifier = Modifier.weight(1f).heightIn(h),
-                                shapes = ButtonDefaults.shapesFor(h),
-                                contentPadding = ButtonDefaults.contentPaddingFor(h),
-                            ) { ButtonText(L.z("阅读声明", "Read notices")) }
-                            FilledTonalButton(
-                                onClick = { openUrl(ctx, QEMU_SOURCE) },
-                                modifier = Modifier.weight(1f).heightIn(h),
-                                shapes = ButtonDefaults.shapesFor(h),
-                                contentPadding = ButtonDefaults.contentPaddingFor(h),
-                            ) { ButtonText(L.z("QEMU 源码", "QEMU source")) }
+                            PrismButton(
+                                L.z("阅读声明", "Read notices"),
+                                { doc = DOCS.first() },
+                                Modifier.weight(1f),
+                                kind = PrismButtonKind.FILLED,
+                            )
+                            PrismButton(
+                                L.z("QEMU 源码", "QEMU source"),
+                                { openUrl(ctx, QEMU_SOURCE) },
+                                Modifier.weight(1f),
+                                kind = PrismButtonKind.SOFT,
+                            )
                         }
                     }
                 }
@@ -123,7 +122,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                                     R.drawable.ic_expand_more,
                                     null,
                                     Modifier.turned(),
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Prism.colors.secondaryText,
                                 )
                             },
                         ) { doc = d }
@@ -141,9 +140,9 @@ fun LicensesScreen(onBack: () -> Unit) {
         // lazily and can be selected a block at a time.
         val mono = current.asset != "NOTICE.txt"
         val style = if (current.asset == "NOTICE.txt" || current.asset == "TERMUX-COMPONENTS.txt") {
-            MaterialTheme.typography.bodyMedium
+            PrismType.bodyMedium
         } else {
-            MaterialTheme.typography.bodySmall
+            PrismType.bodySmall
         }
         val blocks = remember(current.asset) {
             runCatching {
@@ -168,32 +167,28 @@ fun LicensesScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Surface(
+                        PrismCard(
                             Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                            RoundedCornerShape(36.dp),
-                            MaterialTheme.colorScheme.primaryContainer,
+                            shape = PrismShapes.group,
+                            color = Prism.colors.primaryContainer,
+                            contentColor = Prism.colors.onPrimaryContainer,
+                            padding = PaddingValues(22.dp),
                         ) {
-                            Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Head(
                                     L.z(current.titleZh, current.titleEn),
                                     current.asset,
-                                    { Art(R.drawable.ic_description, 64.dp, true) },
+                                    { Art(R.drawable.ic_description, 52.dp, true) },
                                 )
                                 if (current.asset == "NOTICE.txt") {
-                                    val h = ButtonDefaults.MediumContainerHeight
                                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(
-                                            onClick = { doc = null },
-                                            modifier = Modifier.weight(1f).heightIn(h),
-                                            shapes = ButtonDefaults.shapesFor(h),
-                                            contentPadding = ButtonDefaults.contentPaddingFor(h),
-                                        ) { ButtonText(L.z("返回", "Back")) }
-                                        Button(
-                                            onClick = { openUrl(ctx, "https://www.qemu.org/") },
-                                            modifier = Modifier.weight(1f).heightIn(h),
-                                            shapes = ButtonDefaults.shapesFor(h),
-                                            contentPadding = ButtonDefaults.contentPaddingFor(h),
-                                        ) { ButtonText(L.z("打开 QEMU 官网", "Open qemu.org")) }
+                                        PrismButton(L.z("返回", "Back"), { doc = null }, Modifier.weight(1f), kind = PrismButtonKind.TONAL)
+                                        PrismButton(
+                                            L.z("打开 QEMU 官网", "Open qemu.org"),
+                                            { openUrl(ctx, "https://www.qemu.org/") },
+                                            Modifier.weight(1f),
+                                            kind = PrismButtonKind.FILLED,
+                                        )
                                     }
                                 }
                             }
@@ -203,7 +198,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                         Text(
                             block,
                             Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Prism.colors.secondaryText,
                             style = style,
                             fontFamily = if (mono) FontFamily.Monospace else null,
                         )
@@ -217,7 +212,7 @@ fun LicensesScreen(onBack: () -> Unit) {
 @Composable
 private fun ButtonText(text: String) = Text(
     text,
-    style = MaterialTheme.typography.titleMediumEmphasized,
+    style = PrismType.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
 )
