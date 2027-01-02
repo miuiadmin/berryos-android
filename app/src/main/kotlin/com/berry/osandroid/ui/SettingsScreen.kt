@@ -11,6 +11,7 @@ import android.os.StatFs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.berry.osandroid.BerryApplication
 import com.berry.osandroid.R
@@ -62,7 +65,10 @@ private fun seedLabel(color: Color): String = when (color) {
 
 /** The settings tab: what belongs to BerryOS for Android and not to one container. */
 @Composable
-fun SettingsScreen(onBack: (() -> Unit)? = null) {
+fun SettingsScreen(
+    onBack: (() -> Unit)? = null,
+    onOpenLicenses: (() -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     var route by rememberSaveable { mutableStateOf("") }
     if (route == "licenses") {
@@ -101,7 +107,7 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
             UpdateSection(ctx = ctx, updates = app?.updates, version = version)
 
             Group(L.z("外观", "Appearance")) {
-                choice(
+                segmented(
                     R.drawable.ic_contrast, L.z("深色模式", "Dark mode"),
                     listOf(
                         DarkMode.SYSTEM to L.z("跟随系统", "System"),
@@ -112,32 +118,69 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                 ) { AppState.setDark(ctx, it) }
                 switch(
                     R.drawable.ic_palette, L.z("动态取色", "Dynamic color"),
-                    L.z("Material You：跟随壁纸与系统配色；关闭后使用下方主色", "Material You: follow the wallpaper and system palette; off uses the accent below"),
+                    L.z("跟随系统壁纸取色；点选下方主色时自动切为自定义", "Follow wallpaper palette; tapping an accent below switches to custom"),
                     AppState.dynamicColor,
                 ) { AppState.setDynamic(ctx, it) }
                 choice(
-                    R.drawable.ic_palette, L.z("配色风格", "Color style"),
+                    R.drawable.ic_tune, L.z("配色风格", "Color style"),
                     PrismColorStyle.entries.map { it to L.z(it.zh, it.en) },
                     AppState.colorStyle,
                 ) { AppState.setColorStyle(ctx, it) }
-                choice(
-                    R.drawable.ic_edit, L.z("主色", "Accent color"),
-                    PrismSeedChoices.map { it.first to seedLabel(it.second) },
-                    AppState.primarySeed,
+                custom(
+                    R.drawable.ic_palette,
+                    L.z("主色", "Accent color"),
+                    if (AppState.dynamicColor) {
+                        L.z("当前正在使用动态取色 · 点选色块即可切换", "Dynamic color active · tap a swatch to switch")
+                    } else {
+                        seedLabel(Color(AppState.primarySeed))
+                    },
                 ) {
-                    AppState.setPrimarySeed(ctx, it)
-                    AppState.setDynamic(ctx, false)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = if (AppState.dynamicColor) 0.58f else 1f },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PrismSeedChoices.forEach { (hex, swatchColor) ->
+                            val active = !AppState.dynamicColor && AppState.primarySeed == hex
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .prismInteractiveSurface(
+                                        shape = CircleShape,
+                                        backgroundColor = swatchColor,
+                                        look = PrismPressLook.ELASTIC,
+                                        maxElasticGrowth = 8.dp,
+                                        haptic = PrismHaptic.SELECTION,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            AppState.setPrimarySeed(ctx, hex)
+                                            AppState.setDynamic(ctx, false)
+                                        },
+                                    )
+                                    .then(
+                                        if (active) Modifier.border(2.5.dp, c.text, CircleShape) else Modifier,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (active) {
+                                    Sign(R.drawable.ic_check_circle, seedLabel(swatchColor), Modifier.size(18.dp), Color.White)
+                                }
+                            }
+                        }
+                    }
                 }
                 switch(
                     R.drawable.ic_layers, L.z("液态玻璃", "Liquid glass"),
-                    L.z("悬浮导航栏、弹窗与面板的半透明玻璃质感", "Translucent glass for the floating dock, sheets and overlays"),
+                    L.z("悬浮导航栏、顶栏按钮与弹窗的半透明玻璃质感", "Translucent glass for the dock, bar buttons and dialogs"),
                     AppState.liquidGlass,
                 ) { AppState.setLiquidGlass(ctx, it) }
             }
 
             Group(L.z("语言", "Language")) {
-                choice(
-                    R.drawable.ic_edit, L.z("界面语言", "Interface language"),
+                segmented(
+                    R.drawable.ic_description, L.z("界面语言", "Interface language"),
                     listOf(Lang.ZH to "简体中文", Lang.EN to "English"),
                     L.lang,
                 ) { AppState.setLang(ctx, it) }
@@ -165,7 +208,9 @@ fun SettingsScreen(onBack: (() -> Unit)? = null) {
                     "Visual language adapted from FlClash / prism_ui (GPL-3.0, redrawn in Compose, no Flutter code reused); UI icons are Material Symbols (Apache-2.0).",
                 ),
             ) {
-                tap(R.drawable.ic_license, L.z("开源许可", "Open-source licenses"), L.z("QEMU GPL-2.0 · EDK2 · Termux 组件", "QEMU GPL-2.0 · EDK2 · Termux components")) { route = "licenses" }
+                tap(R.drawable.ic_license, L.z("开源许可", "Open-source licenses"), L.z("QEMU GPL-2.0 · EDK2 · Termux 组件", "QEMU GPL-2.0 · EDK2 · Termux components")) {
+                    if (onOpenLicenses != null) onOpenLicenses() else route = "licenses"
+                }
                 info(R.drawable.ic_info, L.z("应用", "App"), "BerryOS Android $version")
                 info(R.drawable.ic_phone_android, L.z("包名", "Package"), ctx.packageName)
             }
@@ -271,6 +316,7 @@ private fun UpdateReleaseCard(
                                 "请在系统设置中允许「安装未知应用」，返回后再次点击安装。",
                                 "Allow \"Install unknown apps\" in system settings, then come back and tap Install again.",
                             ),
+                            neutral = true,
                         )
                     } else {
                         Text(

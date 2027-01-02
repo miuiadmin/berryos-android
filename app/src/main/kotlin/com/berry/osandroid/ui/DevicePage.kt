@@ -240,14 +240,23 @@ fun DevicePage(
                 label = "status foreground",
             )
             val reason = state.errorZh?.let { L.z(it, state.errorEn ?: it) } ?: state.errorEn
+            var uptimeTick by remember(state.startedAt) { mutableLongStateOf(0L) }
+            LaunchedEffect(state.stage, state.startedAt) {
+                while (state.stage == Stage.RUNNING && state.startedAt != null) {
+                    delay(1000)
+                    uptimeTick++
+                }
+            }
+            val ignoredTick = uptimeTick
             val below = buildString {
-                if (state.busy && state.stage != Stage.STOPPING) append("${(state.fraction * 100).toInt()}% ")
                 when {
                     state.stage == Stage.RUNNING && state.startedAt != null -> {
                         append(L.z("已运行 ", "up "))
-                        append(elapsed(state.startedAt))
+                        append(elapsed(state.startedAt + (ignoredTick * 0L)))
                     }
-                    state.busy || failed -> append(stageText(state.stage))
+                    state.busy && state.stage != Stage.STOPPING -> append(L.z("进度 ${(state.fraction * 100).toInt()}%", "Progress ${(state.fraction * 100).toInt()}%"))
+                    state.stage == Stage.STOPPING -> append(L.z("正在安全关闭引擎", "Shutting down engine"))
+                    failed -> append("v").append(c.semver ?: "?")
                     else -> append("v").append(c.semver ?: "?")
                 }
             }
@@ -257,25 +266,23 @@ fun DevicePage(
                 back = onBack,
                 subtitle = listOf("v" + (c.semver ?: "?"), c.abi, c.edition).joinToString(" · "),
                 actions = {
-                    PrismIconButton(
+                    PrismBarButton(
                         R.drawable.ic_more_vert,
                         L.z("更多", "More"),
                         { menu = true },
-                        tint = s.primary,
-                        background = s.block,
                     )
                 },
             ) { pad ->
                 PageColumn(pad) {
                     PrismCard(
                         Modifier.fillMaxWidth(),
-                        shape = PrismShapes.group,
+                        shape = PrismShapes.card,
                         color = back,
                         contentColor = fore,
                         padding = PaddingValues(16.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Head(stageText(state.stage), below, { Face(faceKind(c), active, 64.dp) })
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Head(stageText(state.stage), below, { Face(faceKind(c), active, 52.dp) })
                             val showSteps = state.steps.isNotEmpty() && (state.busy || failed)
                             AnimatedVisibility(showSteps) {
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -511,7 +518,7 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
         subtitle = c.name,
         actions = {
             if (log.isNotEmpty()) {
-                PrismIconButton(
+                PrismBarButton(
                     R.drawable.ic_content_copy,
                     L.z("复制全部", "Copy all"),
                     {
@@ -520,14 +527,12 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
                             .setPrimaryClip(ClipData.newPlainText("BerryOS log", text))
                         copiedMsg = L.z("已复制 ${log.size} 行日志", "Copied ${log.size} log lines")
                     },
-                    tint = Prism.colors.primary,
-                    background = Prism.colors.block,
                 )
             }
         },
         bottom = {
             copiedMsg?.let {
-                PrismNotice(R.drawable.ic_check_circle, it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                PrismNotice(R.drawable.ic_check_circle, it, modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp))
             }
         },
         fab = {
@@ -536,8 +541,9 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
                     R.drawable.ic_expand_more,
                     L.z("跳到最新", "Jump to latest"),
                     { scope.launch { if (log.isNotEmpty()) list.animateScrollToItem(log.size - 1) } },
-                    tint = Prism.colors.primary,
-                    background = Prism.colors.card,
+                    modifier = Modifier.prismOuterShadow(CircleShape, blurRadius = 14.dp, offsetY = 4.dp, alpha = 0.16f),
+                    tint = Prism.colors.onPrimary,
+                    background = Prism.colors.primary,
                     size = 48.dp,
                 )
             }
@@ -568,9 +574,8 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = pad.calculateBottomPadding() + 12.dp)
-                        .clip(PrismShapes.group)
-                        .background(Prism.colors.card)
-                        .border(1.dp, Prism.colors.border, PrismShapes.group),
+                        .clip(PrismShapes.card)
+                        .background(Prism.colors.card),
                 ) {
                     SelectionContainer {
                         LazyColumn(
@@ -578,7 +583,6 @@ private fun LogsPage(c: Container, state: RuntimeState, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            overscrollEffect = null,
                         ) {
                             items(log.size) { i -> LogLine(log[i]) }
                         }
@@ -802,10 +806,17 @@ private fun LiveButton(icon: Int, label: String, onClick: () -> Unit) {
     Box(
         Modifier
             .size(48.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.48f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .prismClickable(CircleShape, true, Role.Button, onClick),
+            .prismInteractiveSurface(
+                shape = CircleShape,
+                backgroundColor = Color.Black.copy(alpha = 0.50f),
+                look = PrismPressLook.ELASTIC,
+                borderWidth = 0.75.dp,
+                borderColor = Color.White.copy(alpha = 0.20f),
+                maxElasticGrowth = 10.dp,
+                haptic = PrismHaptic.NONE,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Sign(icon, label, Modifier.size(24.dp), Color.White)
@@ -815,6 +826,7 @@ private fun LiveButton(icon: Int, label: String, onClick: () -> Unit) {
 @Composable
 private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -> Unit) {
     var retry by remember { mutableIntStateOf(0) }
+    var confirmStop by remember { mutableStateOf(false) }
     val rfb = remember(c.id, port, retry) { RfbClient("127.0.0.1", port).also { it.start() } }
     DisposableEffect(rfb) { onDispose { rfb.stop() } }
 
@@ -967,20 +979,29 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
         if (status == "error") {
             PrismCard(
                 Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp),
-                shape = PrismShapes.group,
+                shape = PrismShapes.card,
                 color = s.errorContainer,
                 contentColor = s.onErrorContainer,
                 padding = PaddingValues(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Head(
                         L.z("画面连接失败", "VNC connection failed"),
                         rfb.lastError ?: L.z("本机 VNC 服务没有应答", "The loopback VNC server did not answer"),
-                        { Art(R.drawable.ic_warning, 56.dp, true) },
+                        { Art(R.drawable.ic_warning, 52.dp, danger = true) },
                     )
                     OnwardButton(L.z("重试", "Retry"), icon = R.drawable.ic_refresh) { retry++ }
                 }
             }
+        }
+        if (confirmStop) {
+            Sure(
+                title = L.z("停止容器？", "Stop container?"),
+                text = L.z("立即关闭正在运行的「${c.name}」并退出画面。", "Shut down \"${c.name}\" and leave the live display."),
+                yes = L.z("停止", "Stop"),
+                danger = true,
+                close = { confirmStop = false },
+            ) { onStop() }
         }
 
         Row(
@@ -994,9 +1015,9 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
             LiveButton(R.drawable.ic_arrow_back, L.z("返回", "Back"), onClick = onBack)
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(PrismShapes.full)
                     .background(Color.Black.copy(alpha = 0.5f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)),
+                    .border(0.75.dp, Color.White.copy(alpha = 0.18f), PrismShapes.full),
             ) {
                 Row(
                     Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1006,8 +1027,8 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                     Box(
                         Modifier.size(8.dp).background(
                             when (status) {
-                                "live" -> Color(0xFF8CE99A)
-                                "error" -> Color(0xFFFFB4AB)
+                                "live" -> s.success
+                                "error" -> s.error
                                 else -> Color.White.copy(alpha = 0.45f)
                             },
                             CircleShape,
@@ -1030,7 +1051,7 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                 }
             }
             Spacer(Modifier.weight(1f))
-            LiveButton(R.drawable.ic_power_settings_new, L.z("停止", "Stop"), onClick = onStop)
+            LiveButton(R.drawable.ic_power_settings_new, L.z("停止", "Stop"), onClick = { confirmStop = true })
         }
 
         Column(
@@ -1115,9 +1136,14 @@ private fun LiveScreen(c: Container, port: Int, onBack: () -> Unit, onStop: () -
                         Box(
                             Modifier
                                 .height(42.dp)
-                                .clip(PrismShapes.full)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .prismClickable(PrismShapes.full, true, Role.Button) { rfb.typeKey(RfbClient.KEY_ESCAPE) }
+                                .prismInteractiveSurface(
+                                    shape = PrismShapes.full,
+                                    backgroundColor = Color.White.copy(alpha = 0.14f),
+                                    look = PrismPressLook.ELASTIC,
+                                    maxElasticGrowth = 8.dp,
+                                    role = Role.Button,
+                                    onClick = { rfb.typeKey(RfbClient.KEY_ESCAPE) },
+                                )
                                 .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {

@@ -259,12 +259,12 @@ fun ImportSetupPage(
                 ) {
                     PrismCard(
                         Modifier.fillMaxWidth(),
-                        shape = PrismShapes.group,
+                        shape = PrismShapes.card,
                         color = cardColor,
                         contentColor = cardFore,
                         padding = PaddingValues(16.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Head(
                                 title = when {
                                     error != null -> L.z("读取失败", "Could not read")
@@ -277,12 +277,9 @@ fun ImportSetupPage(
                                 },
                                 circle = {
                                     when {
-                                        reading -> Busy(64.dp)
-                                        error != null -> Box(
-                                            Modifier.size(64.dp).background(s.error, CircleShape),
-                                            Alignment.Center,
-                                        ) { Sign(R.drawable.ic_warning, null, Modifier.size(32.dp), s.onError) }
-                                        else -> Face(abi, valid, 64.dp)
+                                        reading -> Busy(52.dp)
+                                        error != null -> Art(R.drawable.ic_warning, 52.dp, danger = true)
+                                        else -> Face(abi, valid, 52.dp)
                                     }
                                 },
                             )
@@ -311,7 +308,7 @@ fun ImportSetupPage(
                                             style = PrismType.labelLargeEmphasized,
                                         )
                                     }
-                                    PrismProgress(if (frac != null) shown else null, height = 6.dp)
+                                    PrismProgress(if (frac != null) shown else null, height = 5.dp)
                                 }
                             }
                         }
@@ -357,11 +354,13 @@ fun ImportSetupPage(
                                 R.drawable.ic_bolt,
                                 L.z("UEFI 引导", "UEFI boot"),
                                 r.bootFile ?: L.z("未找到 BOOTAA64.EFI / BOOTX64.EFI", "no BOOTAA64.EFI / BOOTX64.EFI"),
+                                badgeTone = if (r.bootFile != null) PrismGlyphTone.SUCCESS else PrismGlyphTone.DANGER,
                             )
                             line(
                                 R.drawable.ic_terminal,
                                 L.z("内核", "Kernel"),
                                 if (r.hasKernel) "KERNEL.ELF" else L.z("未找到 KERNEL.ELF", "KERNEL.ELF missing"),
+                                badgeTone = if (r.hasKernel) PrismGlyphTone.SUCCESS else PrismGlyphTone.DANGER,
                             )
                             line(
                                 R.drawable.ic_folder,
@@ -369,6 +368,7 @@ fun ImportSetupPage(
                                 listOfNotNull(if (r.hasInitrd) "INITRD.BIN" else null, if (r.hasRootfs) "ROOTFS.CPI" else null)
                                     .joinToString(" · ")
                                     .ifEmpty { L.z("均未找到", "neither found") },
+                                badgeTone = if (r.hasInitrd && r.hasRootfs) PrismGlyphTone.SUCCESS else PrismGlyphTone.DANGER,
                             )
                         }
                         Group(L.z("校验详情", "Verification details")) {
@@ -387,7 +387,7 @@ fun ImportSetupPage(
                                 L.z("分区表", "Partitions"),
                                 if (r.gpt) L.z("GPT · ${r.partitions.size} 个分区", "GPT · ${r.partitions.size} entries") else L.z("无 GPT", "no GPT"),
                             )
-                            info(R.drawable.ic_lock, "SHA-256", r.sha256)
+                            info(R.drawable.ic_lock, "SHA-256", r.sha256, mono = true)
                         }
                         if (!r.valid) {
                             r.problems.forEach { Notice(R.drawable.ic_error, problemText(it), true) }
@@ -406,8 +406,8 @@ fun ImportSetupPage(
                         listOf(512 to "512 MiB", 1024 to "1 GiB", 2048 to "2 GiB", 4096 to "4 GiB"),
                         ramMiB,
                     ) { ramMiB = it }
-                    choice(
-                        R.drawable.ic_speed, L.z("处理器核心", "CPU cores"),
+                    segmented(
+                        R.drawable.ic_tune, L.z("处理器核心", "CPU cores"),
                         listOf(1 to "1", 2 to "2", 4 to "4"),
                         cpus,
                     ) { cpus = it }
@@ -471,15 +471,21 @@ fun ImportSetupPage(
                 L.z("它叫什么", "What is it called"),
                 L.z("默认名取自镜像的版本与形态，随时可以改。", "The default comes from the image's version and edition; it can be changed at any time."),
             ) {
-                PrismField(
-                    value = name,
-                    onValueChange = { nameEdited = true; name = it.take(MAX_NAME) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = baseHint,
-                    textStyle = PrismType.title3,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions { forward() },
-                )
+                PrismCard(
+                    Modifier.fillMaxWidth(),
+                    shape = PrismShapes.group,
+                    padding = PaddingValues(16.dp),
+                ) {
+                    PrismField(
+                        value = name,
+                        onValueChange = { nameEdited = true; name = it.take(MAX_NAME) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = baseHint,
+                        textStyle = PrismType.body,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions { forward() },
+                    )
+                }
             }
             else -> {
                 val bundled = remember(abi) { engine.engineBundled(preview) }

@@ -17,22 +17,30 @@ object DisplayModes {
     private const val MAX_EDGE = 32768
     private const val MAX_FB_BYTES = 64L shl 20
 
-    data class Preset(val mode: String, val label: String)
+    data class Preset(
+        val mode: String,
+        val label: String,
+        val labelEn: String = label,
+        val portrait: Boolean = false,
+        val featured: Boolean = false,
+    )
 
     /** Built-in combinations offered in the wizard and device settings. */
     val presets: List<Preset> = listOf(
-        Preset("1920x1080@60", "1920×1080 横屏"),
-        Preset("640x360@60", "640×360 流畅"),
-        Preset("960x540@60", "960×540 横屏"),
-        Preset("1280x720@60", "1280×720 横屏"),
-        Preset("1280x800@60", "1280×800 横屏"),
-        Preset("1600x900@60", "1600×900 横屏"),
-        Preset("1024x768@60", "1024×768 横屏"),
-        Preset("800x600@60", "800×600 横屏"),
-        Preset("2560x1440@60", "2560×1440 横屏"),
-        Preset("1080x1920@60", "1080×1920 竖屏"),
-        Preset("480x1000@60", "480×1000 竖屏"),
+        Preset("640x360@60", "640×360 流畅", "640×360 smooth", portrait = false, featured = true),
+        Preset("960x540@60", "960×540 横屏", "960×540 landscape", portrait = false, featured = true),
+        Preset("1280x720@60", "1280×720 横屏", "1280×720 landscape", portrait = false, featured = true),
+        Preset("1920x1080@60", "1920×1080 横屏", "1920×1080 landscape", portrait = false, featured = true),
+        Preset("1280x800@60", "1280×800 横屏", "1280×800 landscape"),
+        Preset("1600x900@60", "1600×900 横屏", "1600×900 landscape"),
+        Preset("1024x768@60", "1024×768 横屏", "1024×768 landscape"),
+        Preset("800x600@60", "800×600 横屏", "800×600 landscape"),
+        Preset("2560x1440@60", "2560×1440 横屏", "2560×1440 landscape"),
+        Preset("1080x1920@60", "1080×1920 竖屏", "1080×1920 portrait", portrait = true),
+        Preset("480x1000@60", "480×1000 竖屏", "480×1000 portrait", portrait = true),
     )
+
+    val featuredPresets: List<Preset> get() = presets.filter { it.featured }
 
     private val INPUT = Regex("""^\s*(\d{1,5})\s*[xX×*]\s*(\d{1,5})(?:\s*@\s*(\d{1,4}))?\s*$""")
 

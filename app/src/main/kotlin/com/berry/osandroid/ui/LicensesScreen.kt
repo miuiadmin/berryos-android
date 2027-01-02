@@ -93,7 +93,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                                 L.z("QEMU 源码", "QEMU source"),
                                 { openUrl(ctx, QEMU_SOURCE) },
                                 Modifier.weight(1f),
-                                kind = PrismButtonKind.SOFT,
+                                kind = PrismButtonKind.TONAL,
                             )
                         }
                     }
@@ -117,14 +117,6 @@ fun LicensesScreen(onBack: () -> Unit) {
                             R.drawable.ic_description,
                             L.z(d.titleZh, d.titleEn),
                             d.asset,
-                            end = {
-                                Sign(
-                                    R.drawable.ic_expand_more,
-                                    null,
-                                    Modifier.turned(),
-                                    Prism.colors.secondaryText,
-                                )
-                            },
                         ) { doc = d }
                     }
                 }
@@ -140,9 +132,9 @@ fun LicensesScreen(onBack: () -> Unit) {
         // lazily and can be selected a block at a time.
         val mono = current.asset != "NOTICE.txt"
         val style = if (current.asset == "NOTICE.txt" || current.asset == "TERMUX-COMPONENTS.txt") {
-            PrismType.bodyMedium
+            PrismType.subheadline
         } else {
-            PrismType.bodySmall
+            PrismType.footnote
         }
         val blocks = remember(current.asset) {
             runCatching {
@@ -165,7 +157,6 @@ fun LicensesScreen(onBack: () -> Unit) {
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    overscrollEffect = null,
                 ) {
                     item {
                         PrismCard(
@@ -182,42 +173,36 @@ fun LicensesScreen(onBack: () -> Unit) {
                                     { Art(R.drawable.ic_description, 52.dp, true) },
                                 )
                                 if (current.asset == "NOTICE.txt") {
-                                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                                        PrismButton(L.z("返回", "Back"), { doc = null }, Modifier.weight(1f), kind = PrismButtonKind.TONAL)
-                                        PrismButton(
-                                            L.z("打开 QEMU 官网", "Open qemu.org"),
-                                            { openUrl(ctx, "https://www.qemu.org/") },
-                                            Modifier.weight(1f),
-                                            kind = PrismButtonKind.FILLED,
-                                        )
-                                    }
+                                    PrismButton(
+                                        L.z("打开 QEMU 官网", "Open qemu.org"),
+                                        { openUrl(ctx, "https://www.qemu.org/") },
+                                        Modifier.fillMaxWidth(),
+                                        kind = PrismButtonKind.FILLED,
+                                    )
                                 }
                             }
                         }
                     }
                     items(blocks) { block ->
-                        Text(
-                            block,
-                            Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 8.dp),
-                            color = Prism.colors.secondaryText,
-                            style = style,
-                            fontFamily = if (mono) FontFamily.Monospace else null,
-                        )
+                        PrismCard(
+                            Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                            shape = PrismShapes.card,
+                            color = Prism.colors.card,
+                            padding = PaddingValues(16.dp),
+                        ) {
+                            Text(
+                                block,
+                                color = Prism.colors.secondaryText,
+                                style = style,
+                                fontFamily = if (mono) FontFamily.Monospace else null,
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
-
-@Composable
-private fun ButtonText(text: String) = Text(
-    text,
-    style = PrismType.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-    maxLines = 1,
-    overflow = TextOverflow.Ellipsis,
-)
-
 private fun openUrl(ctx: Context, url: String) {
     runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

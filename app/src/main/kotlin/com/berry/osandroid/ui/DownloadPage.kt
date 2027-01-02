@@ -85,18 +85,16 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
         subtitle = L.z("在线获取 BerryOS 镜像，一键下载并创建容器", "Get BerryOS images online in one tap"),
         large = true,
         actions = {
-            PrismIconButton(
+            PrismBarButton(
                 R.drawable.ic_refresh,
                 L.z("刷新", "Refresh"),
                 { reload++ },
-                tint = Prism.colors.primary,
-                background = Prism.colors.block,
             )
         },
     ) { pad ->
         PageColumn(pad) {
             Group(L.z("下载源", "Download source")) {
-                choice(
+                segmented(
                     R.drawable.ic_lan, L.z("镜像来源", "Source"),
                     listOf("github" to L.z("GitHub 官方", "GitHub official"), "gitlab" to L.z("GitLab 镜像", "GitLab mirror")),
                     source,
@@ -125,6 +123,7 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                                 AppState.setGitlabProject(ctx, gitlabProject)
                                 reload++
                             },
+                            Modifier.fillMaxWidth(),
                             kind = PrismButtonKind.FILLED,
                             icon = R.drawable.ic_refresh,
                         )
@@ -143,7 +142,7 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
             when {
                 loading -> PrismCard(
                     Modifier.fillMaxWidth(),
-                    padding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+                    padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -252,8 +251,10 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                states.values.filter { it.image.source == "custom" }.forEach { st ->
+            val customStates = states.values.filter { it.image.source == "custom" }
+            if (customStates.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    customStates.forEach { st ->
                     key(st.image.id) {
                         RemoteImageCard(
                             image = st.image,
@@ -263,6 +264,7 @@ fun DownloadPage(downloads: DownloadManager, onReview: (String) -> Unit) {
                             onReview = { st.pending?.let { onReview(it.id) } },
                             onDiscard = { downloads.discard(st.image.id) },
                         )
+                    }
                     }
                 }
             }
@@ -296,7 +298,7 @@ internal fun RemoteImageCard(
     }
     PrismCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = PrismShapes.group,
+        shape = PrismShapes.card,
         color = back,
         contentColor = fore,
         padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -318,7 +320,7 @@ internal fun RemoteImageCard(
             when (stage) {
                 DownloadStage.DOWNLOADING -> {
                     val frac = state?.fraction ?: 0f
-                    PrismProgress(frac, height = 6.dp, color = if (active || done) c.primary else c.primary)
+                    PrismProgress(frac, height = 5.dp, color = c.primary, trackColor = fore.copy(alpha = 0.14f))
                     val total = state?.total ?: 0L
                     val bytes = state?.bytes ?: 0L
                     val speed = state?.speedBps ?: 0L
@@ -338,7 +340,7 @@ internal fun RemoteImageCard(
                 }
                 DownloadStage.VERIFYING -> {
                     val vp = state?.verifyProgress ?: 0f
-                    PrismProgress(vp, height = 6.dp)
+                    PrismProgress(vp, height = 5.dp, trackColor = fore.copy(alpha = 0.14f))
                     Text(
                         L.z("正在校验镜像… ${(vp * 100).toInt()}%", "Verifying image… ${(vp * 100).toInt()}%"),
                         style = PrismType.footnote.copy(fontWeight = FontWeight.SemiBold),

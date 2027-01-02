@@ -54,16 +54,16 @@ fun CreateChooserPage(
         title = L.z("新建容器", "New container"),
         back = onBack,
         subtitle = L.z("在线获取镜像，或从镜像库与设备导入", "Get an image online, or pick one from the library or device"),
-        large = true,
+        large = false,
     ) { pad ->
         PageColumn(pad) {
-            Group(L.z("创建方式", "Create from")) {
-                choice(
-                    R.drawable.ic_lan, L.z("镜像来源", "Image source"),
-                    listOf("import" to L.z("导入 / 镜像库", "Import / library"), "online" to L.z("在线下载", "Online")),
-                    mode,
-                ) { mode = it }
-            }
+            PrismSegmented(
+                options = listOf(
+                    "import" to L.z("导入 / 镜像库", "Import / library"),
+                    "online" to L.z("在线下载", "Online"),
+                ),
+                value = mode,
+            ) { mode = it }
             when (mode) {
                 "online" -> OnlineCreateSection(
                     downloads = downloads,
@@ -164,7 +164,7 @@ private fun OnlineCreateSection(
     when {
         loading -> PrismCard(
             Modifier.fillMaxWidth(),
-            padding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+            padding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -224,7 +224,7 @@ private fun OnlineCreateSection(
                 }
             }
             TonalButton(
-                L.z("下载页：更多版本 / GitLab / 自定义链接", "Download tab: more versions / GitLab / custom URL"),
+                L.z("前往下载页查看更多版本", "More versions in Download tab"),
                 icon = R.drawable.ic_open_in_new,
                 onClick = onOnlinePage,
             )

@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.berry.osandroid.R
 import com.berry.osandroid.data.ContainerStore
@@ -66,12 +67,10 @@ fun ImagesPage(
         subtitle = subtitle,
         large = true,
         actions = {
-            PrismIconButton(
+            PrismBarButton(
                 R.drawable.ic_download,
                 L.z("在线下载", "Download online"),
                 onDownload,
-                tint = c.primary,
-                background = c.block,
             )
         },
         fab = {
@@ -85,12 +84,13 @@ fun ImagesPage(
             }
         },
     ) { p ->
+        val margin = Prism.insets.pageMargin
+        val bottomPad = p.calculateBottomPadding() + if (sorted.isNotEmpty()) FabClearance else 16.dp
         LazyColumn(
             Modifier.fillMaxSize(),
             listState,
-            PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
+            PaddingValues(margin, p.calculateTopPadding() + 6.dp, margin, bottomPad),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            overscrollEffect = null,
         ) {
             if (sorted.isEmpty()) {
                 item {
@@ -156,26 +156,33 @@ fun LibraryImageCard(
         "legacy" -> L.z("已有镜像", "Existing")
         else -> L.z("本地导入", "Imported")
     }
-    val shownName = entry.fileName.let { if (it.length > 40) it.take(37) + "…" else it }
     PrismCard(
         modifier = modifier.fillMaxWidth(),
-        shape = PrismShapes.group,
+        shape = PrismShapes.card,
         color = c.card,
         padding = PaddingValues(16.dp),
+        onClick = onCreate,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Head(
                 title = editionTitle(entry.edition, entry.abi),
-                below = "$version · ${formatBytes(entry.sizeBytes)} · $source\n$shownName",
+                below = "$version · ${formatBytes(entry.sizeBytes)} · $source",
                 circle = { Face(if (entry.abi == "x86_64") "laptop" else "phone", false, 52.dp) },
+            )
+            Text(
+                entry.fileName,
+                style = PrismType.mono,
+                color = c.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text("SHA-256 ${entry.sha256.take(12)}…", style = PrismType.caption1, color = c.secondaryText)
                 if (usedCount > 0) {
-                    Text(
+                    PrismTag(
                         L.z("$usedCount 个容器使用中", "$usedCount container${if (usedCount == 1) "" else "s"} using"),
-                        style = PrismType.caption1.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                        color = c.primary,
+                        background = c.primaryContainer,
+                        contentColor = c.onPrimaryContainer,
                     )
                 }
             }

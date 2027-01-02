@@ -1,6 +1,7 @@
 package com.berry.osandroid.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -73,12 +74,10 @@ fun ContainersPage(
         subtitle = subtitle,
         large = true,
         actions = {
-            PrismIconButton(
+            PrismBarButton(
                 R.drawable.ic_download,
                 L.z("在线下载", "Download online"),
                 onDownload,
-                tint = c.primary,
-                background = c.block,
             )
         },
         fab = {
@@ -92,14 +91,15 @@ fun ContainersPage(
             }
         },
     ) { p ->
+        val margin = Prism.insets.pageMargin
+        val bottomPad = p.calculateBottomPadding() + if (containers.isNotEmpty()) FabClearance else 16.dp
         LazyVerticalGrid(
             GridCells.Adaptive(360.dp),
             Modifier.fillMaxSize(),
             gridState,
-            PaddingValues(16.dp, 6.dp, 16.dp, p.calculateBottomPadding() + FabClearance),
+            PaddingValues(margin, p.calculateTopPadding() + 6.dp, margin, bottomPad),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            overscrollEffect = null,
         ) {
             if (containers.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -168,20 +168,27 @@ private fun DeviceCard(
     val reason = state.errorZh?.let { L.z(it, state.errorEn ?: it) } ?: state.errorEn
     val cardColor = if (failed) p.errorContainer else p.card
     val fore = if (failed) p.onErrorContainer else p.text
-    val spatial = androidx.compose.material3.MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
-    val fade = androidx.compose.material3.MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatial = tween<androidx.compose.ui.unit.IntSize>(220)
+    val fade = tween<Float>(200)
 
     PrismCard(
         modifier = modifier.fillMaxWidth(),
-        shape = PrismShapes.group,
+        shape = PrismShapes.card,
         color = cardColor,
         contentColor = fore,
-        border = !failed,
+        border = false,
         padding = PaddingValues(16.dp),
         onClick = open,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Head(c.name, below, { Face(faceKind(c), active, 52.dp) })
+            if (!active && !failed) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PrismTag(editionTitle(c.edition, c.abi))
+                    PrismTag("${c.ramMiB} MiB")
+                    PrismTag("${c.cpus} ${L.z("核", "CPU")}")
+                }
+            }
             AnimatedVisibility(
                 visible = state.busy,
                 enter = fadeIn(fade) + expandVertically(spatial),
@@ -216,7 +223,7 @@ private fun DeviceCard(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Measure(L.z("形态", "Edition"), c.edition)
+                    Measure(L.z("形态", "Edition"), editionTitle(c.edition, c.abi).substringBefore(" · "))
                     Measure(L.z("架构", "Arch"), c.abi)
                     Measure(L.z("内存", "Memory"), "${c.ramMiB} MiB")
                 }
@@ -254,7 +261,6 @@ fun PowerButtons(
     show: () -> Unit,
     onOpen: (() -> Unit)?,
 ) {
-    val p = Prism.colors
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

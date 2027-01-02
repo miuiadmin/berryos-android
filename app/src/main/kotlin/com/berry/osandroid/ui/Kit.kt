@@ -3,7 +3,9 @@ package com.berry.osandroid.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,15 +13,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,40 +35,45 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -80,18 +84,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.berry.osandroid.R
 import com.berry.osandroid.engine.RuntimeState
 import com.berry.osandroid.engine.RuntimeStep
 import com.berry.osandroid.engine.Stage
 import com.berry.osandroid.engine.StepState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 
 /** Human-readable byte size (KiB / MiB / GiB). */
 fun formatBytes(bytes: Long): String {
@@ -114,7 +117,7 @@ fun appVersionName(ctx: android.content.Context): String = runCatching {
         @Suppress("DEPRECATION")
         pm.getPackageInfo(ctx.packageName, 0).versionName
     }
-}.getOrNull() ?: "0.3.4"
+}.getOrNull() ?: "0.3.9"
 
 /** Opens this app's notification settings; on Android 12 and older POST_NOTIFICATIONS is not a runtime permission. */
 fun openNotificationSettings(ctx: android.content.Context, launcher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>) {
@@ -139,148 +142,80 @@ fun stageText(stage: Stage): String = when (stage) {
 }
 
 /**
- * iOS 大标题折叠状态：内容上滑时先收起大标题区，顶栏内联标题淡入；
- * 回滑到顶部时重新展开。通过 nestedScroll 与任意内部滚动容器联动。
+ * iOS 大标题折叠状态：内容上滑先收起大标题、顶栏居中内联标题淡入，
+ * 回滑到顶部展开，松手处于半折叠态时以临界阻尼弹簧自动吸附至展开或收起。
  */
-@androidx.compose.runtime.Stable
+@Stable
 class PrismCollapseState {
-    var offset by androidx.compose.runtime.mutableFloatStateOf(0f)
-    var maxOffset: Float = 0f
+    var offset by mutableFloatStateOf(0f)
+    var maxOffset by mutableFloatStateOf(0f)
 
     val progress: Float
-        get() = if (maxOffset > 0.5f) (offset / maxOffset).coerceIn(0f, 1f) else 0f
-
-    val nestedScrollConnection: androidx.compose.ui.input.nestedscroll.NestedScrollConnection =
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPreScroll(
-                available: androidx.compose.ui.geometry.Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-            ): androidx.compose.ui.geometry.Offset {
-                if (available.y < 0f && offset < maxOffset) {
-                    val delta = (-available.y).coerceAtMost(maxOffset - offset)
-                    offset += delta
-                    return androidx.compose.ui.geometry.Offset(0f, -delta)
-                }
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: androidx.compose.ui.geometry.Offset,
-                available: androidx.compose.ui.geometry.Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-            ): androidx.compose.ui.geometry.Offset {
-                if (available.y > 0f && offset > 0f) {
-                    val delta = available.y.coerceAtMost(offset)
-                    offset -= delta
-                    return androidx.compose.ui.geometry.Offset(0f, delta)
-                }
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
+        get() {
+            val cur = offset
+            val max = maxOffset
+            return if (max > 0.5f) (cur / max).coerceIn(0f, 1f) else 0f
         }
+
+    suspend fun snapIfPartial() {
+        if (maxOffset <= 1f || offset <= 0.5f || offset >= maxOffset - 0.5f) return
+        val target = if (progress >= 0.5f) maxOffset else 0f
+        val anim = Animatable(offset)
+        anim.animateTo(
+            target,
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = PRISM_BOUNCE_STIFFNESS),
+        ) {
+            offset = value.coerceIn(0f, maxOffset)
+        }
+    }
+
+    val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (available.y < 0f && offset < maxOffset) {
+                val delta = (-available.y).coerceAtMost(maxOffset - offset)
+                offset += delta
+                return Offset(0f, -delta)
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (available.y > 0f && offset > 0f) {
+                val delta = available.y.coerceAtMost(offset)
+                offset -= delta
+                return Offset(0f, delta)
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            snapIfPartial()
+            return Velocity.Zero
+        }
+    }
+}
+
+/** 8 步 easeInOut 顶栏渐变遮罩（对齐 prism_ui `FloatingHeader`：滚动内容柔和溶隐，无硬裁切线）。 */
+@Composable
+private fun rememberFloatingHeaderBrush(pageColor: Color): Brush = remember(pageColor) {
+    // 状态栏与 56dp 标题行保持高不透明度确保居中标题与状态栏清晰，底部 30% 柔缓溶隐（无硬线）
+    val stops = arrayOf(
+        0.00f to pageColor.copy(alpha = 0.99f),
+        0.64f to pageColor.copy(alpha = 0.97f),
+        0.78f to pageColor.copy(alpha = 0.88f),
+        0.88f to pageColor.copy(alpha = 0.56f),
+        0.95f to pageColor.copy(alpha = 0.20f),
+        1.00f to pageColor.copy(alpha = 0.00f),
+    )
+    Brush.verticalGradient(colorStops = stops)
 }
 
 /**
- * iOS 风格下拉回弹：只能在顶部向下拉，阻尼递增、越拉越紧；
- * 向上越界不产生位移；松手使用弹簧动画自动回到 0。
+ * Prism 页面骨架（对齐 prism_ui `PrismScaffold` + `FloatingHeader`）：
+ * - 悬浮 Scroll-Under 顶栏（8 步 easeInOut 渐变遮罩 + 44dp 玻璃/实心圆形 `PrismBarButton`）；
+ * - 大标题动态实测高度 + 松手自动吸附 + 与下拉回弹同步平移防撕裂 + 短内容页锁定不误折叠；
+ * - 双向（顶部 + 底部）iOS 橡皮筋回弹（全局 `LocalOverscrollFactory` + 短内容同源兜底）。
  */
-@Stable
-class PrismBounceState {
-    var pull by mutableFloatStateOf(0f)
-        private set
-    private var job: Job? = null
-    private val flight = Animatable(0f)
-
-    fun addPull(dy: Float, maxPx: Float) {
-        if (dy <= 0f || maxPx <= 0f) return
-        job?.cancel()
-        val factor = (1f - (pull / maxPx).coerceIn(0f, 0.96f))
-        pull = (pull + dy * factor).coerceAtMost(maxPx)
-    }
-
-    /** 向上拖动时先把下拉位移收回；返回值是消费掉的负位移。 */
-    fun consumeUp(dy: Float): Float {
-        if (dy >= 0f || pull <= 0f) return 0f
-        job?.cancel()
-        val reduce = (-dy).coerceAtMost(pull)
-        pull -= reduce
-        return -reduce
-    }
-
-    fun springBack(scope: CoroutineScope) {
-        if (pull <= 0f) return
-        job?.cancel()
-        job = scope.launch {
-            flight.snapTo(pull)
-            flight.animateTo(
-                0f,
-                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-            ) {
-                pull = value.coerceAtLeast(0f)
-            }
-            pull = 0f
-        }
-    }
-
-    fun reset() {
-        job?.cancel()
-        pull = 0f
-    }
-}
-
-private fun PrismBounceState.bounceConnection(
-    maxPx: Float,
-    scope: CoroutineScope,
-    allowPositive: Boolean = true,
-): NestedScrollConnection = object : NestedScrollConnection {
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y < 0f && pull > 0f) {
-            val c = consumeUp(available.y)
-            return Offset(0f, c)
-        }
-        return Offset.Zero
-    }
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (available.y > 0f && allowPositive) {
-            addPull(available.y, maxPx)
-            return Offset(0f, available.y)
-        }
-        // available.y < 0: 底部越界不消费、不位移，交给 overscrollEffect=null 直接忽略
-        return Offset.Zero
-    }
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        if (pull > 0f) {
-            springBack(scope)
-            return available
-        }
-        return Velocity.Zero
-    }
-}
-
-/** 给任意滚动内容套上下拉阻尼回弹（内部滚动容器需设置 overscrollEffect = null）。 */
-@Composable
-fun PrismBounceContainer(
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val bounce = remember { PrismBounceState() }
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val maxPull = with(density) { 96.dp.toPx() }
-    val connection = remember(bounce, maxPull, scope) {
-        bounce.bounceConnection(maxPull, scope)
-    }
-    Box(
-        modifier
-            .fillMaxSize()
-            .nestedScroll(connection)
-            .graphicsLayer { translationY = bounce.pull.coerceAtLeast(0f) },
-        content = content,
-    )
-}
-
-/** prism_ui 风格页面：iOS 大标题可折叠进顶栏、分组背景与悬浮 FAB。 */
 @Composable
 fun Page(
     title: String,
@@ -294,72 +229,115 @@ fun Page(
 ) {
     val c = Prism.colors
     val dockInset = LocalPrismDockInset.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val collapse = remember { PrismCollapseState() }
-    val bounce = remember { PrismBounceState() }
-    val scope = rememberCoroutineScope()
-    val maxPullPx = with(density) { 96.dp.toPx() }
-    val scrollConnection = remember(large, bounce, collapse, maxPullPx, scope) {
+    val coordinator = remember { PrismOverscrollCoordinator() }
+    val shortFallback = remember {
+        PrismBouncePhysics { offset -> coordinator.reportChildOffset(offset) }
+    }
+    val pageOverscrollFactory = remember(coordinator) { PrismBounceOverscrollFactory(coordinator) }
+
+    // 实测大标题区真实高度（支持多行副标题与大字体，不再硬编码截断）
+    var measuredLargePx by remember(large, title, subtitle) {
+        mutableFloatStateOf(
+            if (large) {
+                with(density) { (44.dp + if (subtitle.isNullOrEmpty()) 8.dp else 28.dp).toPx() }
+            } else 0f,
+        )
+    }
+
+    LaunchedEffect(measuredLargePx, large) {
+        val targetMax = if (large) measuredLargePx else 0f
+        collapse.maxOffset = targetMax
+        if (collapse.offset > targetMax) collapse.offset = targetMax
+    }
+
+    val scrollConnection = remember(large, collapse, coordinator, shortFallback) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                var remaining = available
-                var consumed = Offset.Zero
-                if (remaining.y < 0f && bounce.pull > 0f) {
-                    val c = bounce.consumeUp(remaining.y)
-                    consumed += Offset(0f, c)
-                    remaining -= Offset(0f, c)
+                if (!coordinator.handledByChild) {
+                    // 短内容页：仅允许双向橡皮筋拖拉，不误折叠大标题
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    val consumedY = shortFallback.consumeReturnDrag(available.y)
+                    return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
                 }
-                if (large && remaining.y < 0f) {
-                    val c = collapse.nestedScrollConnection.onPreScroll(remaining, source)
-                    consumed += c
+                if (large) {
+                    return collapse.nestedScrollConnection.onPreScroll(available, source)
                 }
-                return consumed
+                return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                var remaining = available.y
-                var out = 0f
-                if (large && remaining > 0f) {
-                    val c = collapse.nestedScrollConnection.onPostScroll(
-                        consumed,
-                        Offset(available.x, remaining),
-                        source,
-                    )
-                    out += c.y
-                    remaining -= c.y
+                if (!coordinator.handledByChild) {
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (abs(available.y) > 0.01f) {
+                        shortFallback.absorbOverscrollDrag(available.y)
+                        return Offset(0f, available.y)
+                    }
+                    return Offset.Zero
                 }
-                if (remaining > 0f) {
-                    bounce.addPull(remaining, maxPullPx)
-                    out += remaining
+                if (large) {
+                    return collapse.nestedScrollConnection.onPostScroll(consumed, available, source)
                 }
-                // 向上越界（remaining < 0）不消费、不位移、不发光
-                return Offset(0f, out)
+                return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (bounce.pull > 0f) {
-                    bounce.springBack(scope)
+                if (!coordinator.handledByChild && abs(shortFallback.visualOffset) > 0.5f) {
+                    shortFallback.springBack(velocityY = available.y, isEdgeImpact = false)
                     return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!coordinator.handledByChild) {
+                    if (abs(shortFallback.visualOffset) > 0.5f || abs(available.y) > 300f) {
+                        shortFallback.springBack(
+                            velocityY = available.y,
+                            isEdgeImpact = abs(shortFallback.visualOffset) <= 0.5f,
+                        )
+                    }
+                } else if (large) {
+                    collapse.snapIfPartial()
                 }
                 return Velocity.Zero
             }
         }
     }
-    val titlePx = with(density) { 41.dp.toPx() }
-    val subPx = if (subtitle.isNullOrEmpty()) 0f else with(density) { 2.dp.toPx() + 18.dp.toPx() }
-    val bottomPx = with(density) { 8.dp.toPx() }
-    val maxPx = if (large) titlePx + subPx + bottomPx else 0f
-    LaunchedEffect(maxPx, title) {
-        collapse.maxOffset = maxPx
-        if (collapse.offset > maxPx) collapse.offset = maxPx
-    }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(c.page)
-            .nestedScroll(scrollConnection),
-    ) {
-        Column(Modifier.fillMaxSize()) {
+
+    val barRowHeight = 56.dp
+    val remainingLargeDp = if (large) {
+        with(density) { (measuredLargePx - collapse.offset).coerceAtLeast(0f).toDp() }
+    } else 0.dp
+    val topContentInset = statusTop + barRowHeight + remainingLargeDp
+
+    CompositionLocalProvider(LocalOverscrollFactory provides pageOverscrollFactory) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(c.page)
+                .nestedScroll(scrollConnection),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .imePadding()
+                        .clipToBounds()
+                        .onSizeChanged { if (it.height > 0) shortFallback.viewportExtent = it.height.toFloat() }
+                        .graphicsLayer { translationY = shortFallback.visualOffset },
+                ) {
+                    CompositionLocalProvider(LocalPrismInScrollable provides true) {
+                        content(PaddingValues(top = topContentInset, bottom = dockInset))
+                    }
+                }
+                bottom()
+            }
+
+            // 悬浮顶栏 + 8 步 easeInOut 渐变遮罩 + 可折叠大标题
             PrismTopBar(
                 title = title,
                 back = back,
@@ -367,25 +345,21 @@ fun Page(
                 large = large,
                 actions = actions,
                 collapse = collapse,
-                maxPx = maxPx,
+                pullPx = coordinator.activePullPx,
+                onMeasureLarge = { hPx ->
+                    if (hPx > 0 && abs(hPx - measuredLargePx) > 1f) {
+                        measuredLargePx = hPx.toFloat()
+                    }
+                },
             )
+
             Box(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .imePadding()
-                    .graphicsLayer { translationY = bounce.pull.coerceAtLeast(0f) },
+                    .align(Alignment.BottomEnd)
+                    .padding(end = Prism.insets.pageMargin, bottom = 14.dp + dockInset),
             ) {
-                content(PaddingValues(top = 0.dp, bottom = dockInset))
+                fab()
             }
-            bottom()
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp + dockInset),
-        ) {
-            fab()
         }
     }
 }
@@ -398,108 +372,111 @@ private fun PrismTopBar(
     large: Boolean,
     actions: @Composable RowScope.() -> Unit,
     collapse: PrismCollapseState,
-    maxPx: Float,
+    pullPx: Float,
+    onMeasureLarge: (Int) -> Unit,
 ) {
     val c = Prism.colors
-    val density = LocalDensity.current
-    val offset = collapse.offset
-    val progress = if (maxPx > 0.5f) (offset / maxPx).coerceIn(0f, 1f) else 0f
-    val largeHeight = if (large) {
-        with(density) { (maxPx - offset).coerceAtLeast(0f).toDp() }
-    } else 0.dp
-    val compactAlpha = if (large) ((progress - 0.45f) / 0.4f).coerceIn(0f, 1f) else 1f
-    val scrolledLine = if (large) ((progress - 0.85f) / 0.15f).coerceIn(0f, 1f) else 0f
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(c.page)
-            .statusBarsPadding(),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    val margin = Prism.insets.pageMargin
+    val progress = collapse.progress
+    val compactAlpha = if (large) ((progress - 0.45f) / 0.40f).coerceIn(0f, 1f) else 1f
+    val headerBrush = rememberFloatingHeaderBrush(c.page)
+
+    Column(Modifier.fillMaxWidth()) {
+        // 固定悬浮工具栏（含向上覆盖状态栏 + 向下 14dp 柔和渐变遮罩）
+        Box(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(headerBrush),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(bottom = 8.dp)
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = margin),
             ) {
-                if (back != null) {
-                    PrismIconButton(R.drawable.ic_arrow_back, L.z("返回", "Back"), back, plain = true, tint = c.primary)
-                } else {
-                    Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (back != null) {
+                        PrismBarButton(R.drawable.ic_arrow_back, L.z("返回", "Back"), back)
+                    }
+                    if (!large) {
+                        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                            Text(
+                                title,
+                                style = PrismType.headline,
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            if (!subtitle.isNullOrEmpty()) {
+                                Text(
+                                    subtitle,
+                                    style = PrismType.caption1,
+                                    color = c.secondaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        content = actions,
+                    )
                 }
-                if (!large) {
-                    Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+
+                if (large && compactAlpha > 0.01f) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 56.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
                             title,
                             style = PrismType.headline,
-                            color = c.text,
+                            color = c.text.copy(alpha = compactAlpha),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() },
                         )
-                        if (!subtitle.isNullOrEmpty()) {
-                            Text(
-                                subtitle,
-                                style = PrismType.caption1,
-                                color = c.secondaryText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                actions()
-            }
-            if (large && compactAlpha > 0f) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = 56.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        title,
-                        style = PrismType.headline,
-                        color = c.text.copy(alpha = compactAlpha),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
                 }
             }
         }
-        if (scrolledLine > 0f) {
+
+        // 大标题区：平移折叠（零重排）+ 跟随顶部下拉回弹防撕裂
+        if (large && progress < 0.99f) {
+            val titleAlpha = (1f - progress * 1.35f).coerceIn(0f, 1f)
+            val subAlpha = (1f - progress * 1.55f).coerceIn(0f, 1f)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(c.separator.copy(alpha = c.separator.alpha * scrolledLine)),
-            )
-        }
-        if (large && largeHeight > 0.dp) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(largeHeight)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(0.dp)),
+                    .graphicsLayer {
+                        // 仅在未折叠态或下拉态跟随回弹，避免滚动中途底部回弹带动隐藏的大标题
+                        val syncPull = if (collapse.offset <= 1f) pullPx else pullPx.coerceAtLeast(0f)
+                        translationY = -collapse.offset + syncPull
+                    }
+                    .onSizeChanged { if (it.height > 0) onMeasureLarge(it.height) }
+                    .padding(horizontal = margin + 4.dp)
+                    .padding(bottom = 10.dp),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .androidxOffset(offset, density = density)
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 8.dp),
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     Text(
                         title,
                         style = PrismType.largeTitle,
-                        color = c.text.copy(alpha = (1f - progress * 1.35f).coerceIn(0f, 1f)),
+                        color = c.text.copy(alpha = titleAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
@@ -508,7 +485,7 @@ private fun PrismTopBar(
                         Text(
                             subtitle,
                             style = PrismType.footnote,
-                            color = c.secondaryText.copy(alpha = (1f - progress * 1.5f).coerceIn(0f, 1f)),
+                            color = c.secondaryText.copy(alpha = subAlpha),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 2.dp),
@@ -520,25 +497,23 @@ private fun PrismTopBar(
     }
 }
 
-private fun Modifier.androidxOffset(offsetPx: Float, density: androidx.compose.ui.unit.Density): Modifier =
-    this.then(
-        Modifier.graphicsLayer {
-            translationY = -offsetPx
-        },
-    )
-
-/** 页面滚动列：prism_ui 列表边距（16dp）与分组间距。 */
+/** 页面滚动列：自适应水平边距（16/20dp），自动继承全局双向 iOS 橡皮筋 OverscrollEffect。 */
 @Composable
 fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), overscrollEffect = null), Alignment.TopCenter) {
+    val margin = Prism.insets.pageMargin
+    Box(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        Alignment.TopCenter,
+    ) {
         Column(
             Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
                 .padding(p)
                 .consumeWindowInsets(p)
-                .imePadding()
-                .padding(horizontal = PrismSpacing.pageMargin)
+                .padding(horizontal = margin)
                 .padding(top = 4.dp, bottom = 24.dp),
             Arrangement.spacedBy(PrismSpacing.sectionGap),
         ) {
@@ -547,34 +522,50 @@ fun PageColumn(p: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** 卡片/列表行标题。 */
+/**
+ * 卡片/列表行标题：自动继承 `LocalContentColor`，在 `primaryContainer`/`errorContainer` 彩色卡片上保持高对比。
+ */
 @Composable
 fun Head(title: String, below: String, circle: @Composable () -> Unit, end: (@Composable () -> Unit)? = null) {
     val c = Prism.colors
+    val fg = LocalContentColor.current
+    val subColor = if (fg == c.text) c.secondaryText else fg.copy(alpha = 0.76f)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         circle()
-        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Text(title, style = PrismType.title3.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = PrismType.title3.copy(fontWeight = FontWeight.SemiBold),
+                color = fg,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (below.isNotEmpty()) {
-                Text(below, style = PrismType.footnote, color = c.secondaryText, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                Text(
+                    below,
+                    style = PrismType.subheadline,
+                    color = subColor,
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         end?.invoke()
     }
 }
 
-/** prism_ui 风格的圆角方形 glyph 徽章（FlClash 设置/列表图标）。 */
+/** Prism 圆角方形 glyph 徽章（支持确定性语义色与危险色）。 */
 @Composable
-fun Art(icon: Int, size: Dp = 40.dp, on: Boolean = false) {
-    PrismBadge(icon, size = size, selected = on, tone = if (on) null else (kotlin.math.abs(icon * 7 + 3) % 4))
+fun Art(icon: Int, size: Dp = 40.dp, on: Boolean = false, danger: Boolean = false) {
+    PrismBadge(icon, size = size, selected = on && !danger, danger = danger)
 }
 
-/** 设备形态徽章：运行中为强调色，停止为 inset 底。 */
+/** 设备形态徽章：运行中为主色，停止为块底。 */
 @Composable
-fun Face(kind: String, awake: Boolean, size: Dp = 56.dp, modifier: Modifier = Modifier) {
+fun Face(kind: String, awake: Boolean, size: Dp = 52.dp, modifier: Modifier = Modifier) {
     val c = Prism.colors
-    val back by animateColorAsState(if (awake) c.primary else c.block, tween(200), label = "face-bg")
-    val fore by animateColorAsState(if (awake) c.onPrimary else c.primary, tween(200), label = "face-fg")
+    val back by animateColorAsState(if (awake) c.primary else c.block, tween(PrismMotion.LOOK_MORPH_MS), label = "face-bg")
+    val fore by animateColorAsState(if (awake) c.onPrimary else c.primary, tween(PrismMotion.LOOK_MORPH_MS), label = "face-fg")
     val icon = when (kind) {
         "pc", "laptop", "x86_64" -> R.drawable.ic_laptop_mac
         "tablet" -> R.drawable.ic_tablet
@@ -583,11 +574,11 @@ fun Face(kind: String, awake: Boolean, size: Dp = 56.dp, modifier: Modifier = Mo
     Box(
         modifier
             .size(size)
-            .clip(PrismSquircle(size * 0.28f))
+            .clip(PrismSquircle(size * 0.27f))
             .background(back),
         Alignment.Center,
     ) {
-        Sign(icon, null, Modifier.size(size * 0.52f), fore)
+        Sign(icon, null, Modifier.size(size * 0.54f), fore)
     }
 }
 
@@ -604,6 +595,8 @@ fun Ring(whole: Float, size: Dp) {
 @Composable
 fun StepList(steps: List<String>, now: Int, failed: Int = -1, end: (Int) -> String? = { null }) {
     val c = Prism.colors
+    val fg = LocalContentColor.current
+    val subColor = if (fg == c.text) c.secondaryText else fg.copy(alpha = 0.72f)
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         steps.forEachIndexed { i, x ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -612,21 +605,21 @@ fun StepList(steps: List<String>, now: Int, failed: Int = -1, end: (Int) -> Stri
                         i == failed -> Sign(R.drawable.ic_warning, null, Modifier.size(22.dp), c.error)
                         i < now -> Sign(R.drawable.ic_check_circle, null, Modifier.size(22.dp), c.primary)
                         i == now -> Busy(20.dp, c.primary)
-                        else -> Box(Modifier.size(18.dp).border(2.dp, c.tertiaryText.copy(alpha = 0.5f), CircleShape))
+                        else -> Box(Modifier.size(18.dp).border(2.dp, subColor.copy(alpha = 0.45f), CircleShape))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
                     x,
                     Modifier.weight(1f),
-                    color = if (i > now) c.tertiaryText else c.text,
+                    color = if (i > now) subColor.copy(alpha = 0.65f) else fg,
                     style = if (i == now && i != failed) PrismType.subheadline.copy(fontWeight = FontWeight.SemiBold) else PrismType.subheadline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 end(i)?.let {
                     Spacer(Modifier.width(8.dp))
-                    Text(it, style = PrismType.footnote, color = c.secondaryText)
+                    Text(it, style = PrismType.footnote, color = subColor)
                 }
             }
         }
@@ -655,11 +648,13 @@ fun stagePart(stage: Stage, s: RuntimeState?): Float = when (stage) {
 
 @Composable
 fun StageBar(g: Stage, s: RuntimeState? = null) {
+    val fg = LocalContentColor.current
+    val track = fg.copy(alpha = 0.14f)
     if (g == Stage.STOPPING) {
-        PrismProgress(null, height = 5.dp)
+        PrismProgress(null, height = 5.dp, trackColor = track)
     } else {
         val p by animateFloatAsState(stagePart(g, s), tween(280), label = "stage")
-        PrismProgress(p, height = 5.dp)
+        PrismProgress(p, height = 5.dp, trackColor = track)
     }
 }
 
@@ -677,31 +672,71 @@ fun Mark(on: Boolean) {
     }
 }
 
+/**
+ * 空状态视图（对齐 prism_ui `NullStatus`）：去外框卡片，画布光学居中、柔色几何底形 + 居中标题说明 + 紧凑操作。
+ */
 @Composable
 fun Nothing(icon: Int, title: String, below: String, action: (@Composable () -> Unit)? = null) {
     val c = Prism.colors
-    PrismCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = PrismShapes.card,
-        color = c.card,
-        padding = PaddingValues(22.dp),
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp, horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Head(title, below, { Art(icon, 56.dp) })
-            action?.invoke()
+        Column(
+            Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .clip(PrismShapes.floating)
+                    .background(c.primary.copy(alpha = if (c.dark) 0.18f else 0.11f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Sign(icon, null, Modifier.size(44.dp), c.primary)
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(
+                title,
+                style = PrismType.headline,
+                color = c.text,
+                textAlign = TextAlign.Center,
+            )
+            if (below.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    below,
+                    style = PrismType.subheadline,
+                    color = c.secondaryText,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (action != null) {
+                Spacer(Modifier.height(22.dp))
+                action()
+            }
         }
     }
 }
 
 @Composable
-fun Notice(icon: Int, text: String, bad: Boolean = false) {
-    PrismNotice(icon, text, bad)
+fun Notice(icon: Int, text: String, bad: Boolean = false, neutral: Boolean = false) {
+    PrismNotice(icon, text, bad, neutral = neutral)
 }
 
-/** 分组列表（iOS inset grouped list）：整组一张连续曲率卡片，行间细分隔线。 */
+/** 分组列表（iOS inset grouped list）：整组一张 26dp 无边框无阴影卡片，动态对齐分隔线。 */
+internal data class PrismRowEntry(
+    val hasLeading: Boolean,
+    val content: @Composable (PrismRowPlacement, (Boolean) -> Unit) -> Unit,
+)
+
 class Rows internal constructor() {
-    internal val items = ArrayList<@Composable (PrismRowPlacement) -> Unit>()
-    fun row(content: @Composable (PrismRowPlacement) -> Unit) { items.add(content) }
+    internal val items = ArrayList<PrismRowEntry>()
+    fun row(hasLeading: Boolean = false, content: @Composable (PrismRowPlacement, (Boolean) -> Unit) -> Unit) {
+        items.add(PrismRowEntry(hasLeading, content))
+    }
 }
 
 data class PrismRowPlacement(val first: Boolean, val last: Boolean)
@@ -717,20 +752,38 @@ fun Group(title: String? = null, note: String? = null, rows: @Composable Rows.()
 fun Joined(title: String?, note: String?, r: Rows) {
     if (r.items.isEmpty()) return
     val c = Prism.colors
+    val rowPad = Prism.insets.rowHorizontal
+    var pressedIndex by remember(r.items.size) { mutableIntStateOf(-1) }
+
     Column(Modifier.fillMaxWidth()) {
         if (title != null) PrismSectionHeader(title)
-        PrismCard(shape = PrismShapes.group, color = c.card) {
-            r.items.forEachIndexed { i, content ->
+        PrismCard(shape = PrismShapes.group, color = c.card, border = false) {
+            r.items.forEachIndexed { i, entry ->
                 if (i > 0) {
+                    val hideSep = pressedIndex == i || pressedIndex == i - 1
+                    val sepAlpha by animateFloatAsState(
+                        if (hideSep) 0f else 1f,
+                        tween(120),
+                        label = "prism-sep-$i",
+                    )
+                    // 动态对齐该行标题左起点：有 30dp Badge 槽位则 rowPad + 30 + 12，无图标则对齐 rowPad
+                    val startInset = if (entry.hasLeading) rowPad + 42.dp else rowPad
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = 58.dp, end = 16.dp)
+                            .padding(start = startInset, end = rowPad)
                             .height(0.5.dp)
+                            .graphicsLayer { alpha = sepAlpha }
                             .background(c.separator),
                     )
                 }
-                content(PrismRowPlacement(first = i == 0, last = i == r.items.lastIndex))
+                entry.content(PrismRowPlacement(first = i == 0, last = i == r.items.lastIndex)) { isPressed ->
+                    pressedIndex = when {
+                        isPressed -> i
+                        pressedIndex == i -> -1
+                        else -> pressedIndex
+                    }
+                }
             }
         }
         if (note != null) PrismSectionNote(note)
@@ -744,39 +797,50 @@ private fun PrismRowShell(
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
+    multiline: Boolean = false,
+    haptic: PrismHaptic = PrismHaptic.NONE,
+    onPressedChange: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
-    padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+    padding: PaddingValues? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Prism.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg = when {
-        selected -> c.primary.copy(alpha = if (c.dark) 0.18f else 0.08f)
-        pressed -> if (c.dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.045f)
-        else -> Color.Transparent
-    }
+    val rowPad = Prism.insets.rowHorizontal
+    val resolvedPadding = padding ?: PaddingValues(
+        horizontal = rowPad,
+        vertical = if (multiline) 10.dp else 14.dp,
+    )
+    val selectedBg by animateColorAsState(
+        if (selected) c.primary.copy(alpha = if (c.dark) 0.18f else 0.08f) else Color.Transparent,
+        tween(PrismMotion.LOOK_MORPH_MS),
+        label = "prism-row-sel",
+    )
+    val claim = remember { PrismPressClaim() }
+
     Row(
         Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 50.dp)
-            .background(bg)
-            .then(
-                if (onClick != null) Modifier.clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    onClick = onClick,
-                ) else Modifier,
+            .defaultMinSize(minHeight = if (multiline) 56.dp else 52.dp)
+            .prismInteractiveSurface(
+                shape = RectangleShape,
+                backgroundColor = selectedBg,
+                look = if (onClick != null) PrismPressLook.INK else PrismPressLook.NONE,
+                enabled = enabled,
+                inkColor = c.text,
+                haptic = haptic,
+                onPressedChange = onPressedChange,
+                onClick = onClick,
             )
-            .padding(padding),
+            .padding(resolvedPadding),
         verticalAlignment = verticalAlignment,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        leading?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp), content = body)
-        trailing?.invoke()
+        CompositionLocalProvider(LocalPrismPressClaim provides claim) {
+            leading?.invoke()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp), content = body)
+            trailing?.invoke()
+        }
     }
 }
 
@@ -787,44 +851,74 @@ fun Rows.tap(
     enabled: Boolean = true,
     danger: Boolean = false,
     end: (@Composable () -> Unit)? = null,
+    showChevron: Boolean = (end == null),
     onClick: () -> Unit,
-) = row { p ->
+) = row(hasLeading = icon != null) { p, onPress ->
     val c = Prism.colors
     PrismRowShell(
         placement = p,
         enabled = enabled,
+        multiline = below != null,
+        onPressedChange = onPress,
         onClick = onClick,
-        leading = icon?.let { { PrismBadge(it, size = 30.dp, selected = danger) } },
+        leading = icon?.let { { PrismBadge(it, size = 30.dp, danger = danger) } },
         trailing = when {
+            end != null && showChevron -> {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        end()
+                        Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText)
+                    }
+                }
+            }
             end != null -> { { end() } }
-            onClick != null -> { { Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText) } }
+            showChevron -> { { Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText) } }
             else -> null
         },
     ) {
-        Text(title, style = PrismType.callout, color = if (danger) c.error else if (enabled) c.text else c.tertiaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (below != null) Text(below, style = PrismType.footnote, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(
+            title,
+            style = PrismType.body,
+            color = when {
+                danger -> c.error
+                enabled -> c.text
+                else -> c.tertiaryText
+            },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (below != null) {
+            Text(below, style = PrismType.subheadline, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-fun Rows.page(icon: Int, title: String, below: String, onClick: () -> Unit) = row { p ->
+fun Rows.page(icon: Int, title: String, below: String, onClick: () -> Unit) = row(hasLeading = true) { p, onPress ->
     val c = Prism.colors
     PrismRowShell(
         placement = p,
+        multiline = below.isNotEmpty(),
+        onPressedChange = onPress,
         onClick = onClick,
-        leading = { PrismBadge(icon, size = 32.dp) },
+        leading = { PrismBadge(icon, size = 30.dp) },
         trailing = { Sign(R.drawable.ic_expand_more, null, Modifier.size(18.dp).turned(), c.tertiaryText) },
     ) {
-        Text(title, style = PrismType.headline, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(below, style = PrismType.footnote, color = c.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = PrismType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (below.isNotEmpty()) {
+            Text(below, style = PrismType.subheadline, color = c.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-fun Rows.pick(icon: Int, title: String, below: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) = row { p ->
+fun Rows.pick(icon: Int, title: String, below: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) = row(hasLeading = true) { p, onPress ->
     val c = Prism.colors
     PrismRowShell(
         placement = p,
         enabled = enabled,
         selected = on,
+        multiline = below.isNotEmpty(),
+        haptic = PrismHaptic.SELECTION,
+        onPressedChange = onPress,
         onClick = onClick,
         leading = { PrismBadge(icon, size = 30.dp, selected = on) },
         trailing = {
@@ -835,60 +929,126 @@ fun Rows.pick(icon: Int, title: String, below: String, on: Boolean, enabled: Boo
             }
         },
     ) {
-        Text(title, style = PrismType.callout, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (below.isNotEmpty()) Text(below, style = PrismType.footnote, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(title, style = PrismType.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (below.isNotEmpty()) {
+            Text(below, style = PrismType.subheadline, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-fun Rows.line(icon: Int?, title: String, below: String?) = row { p ->
+fun Rows.line(icon: Int?, title: String, below: String?, badgeTone: PrismGlyphTone? = null) = row(hasLeading = icon != null) { p, _ ->
     val c = Prism.colors
     PrismRowShell(
         placement = p,
-        leading = icon?.let { { Sign(it, null, Modifier.size(22.dp), c.primary) } },
+        multiline = below != null,
+        leading = icon?.let { { PrismBadge(it, size = 30.dp, glyphTone = badgeTone) } },
     ) {
-        Text(title, style = PrismType.callout, color = c.text)
-        if (below != null) Text(below, style = PrismType.footnote, color = c.secondaryText)
+        Text(title, style = PrismType.body, color = c.text)
+        if (below != null) Text(below, style = PrismType.subheadline, color = c.secondaryText)
     }
 }
 
-fun Rows.info(icon: Int?, title: String, value: String) = row { p ->
+fun Rows.info(icon: Int?, title: String, value: String, mono: Boolean = false) = row(hasLeading = icon != null) { p, _ ->
     val c = Prism.colors
-    val long = value.length > 24
+    val long = value.length > 26 || '\n' in value || mono
     PrismRowShell(
         placement = p,
-        leading = icon?.let { { Sign(it, null, Modifier.size(22.dp), c.primary) } },
-        trailing = if (long) null else { { Text(value, style = PrismType.footnote, color = c.secondaryText, textAlign = TextAlign.End) } },
+        multiline = long,
+        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        trailing = if (long) null else {
+            {
+                Text(
+                    value,
+                    style = PrismType.body,
+                    color = c.secondaryText,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 180.dp),
+                )
+            }
+        },
     ) {
-        Text(title, style = PrismType.callout, color = c.text)
-        if (long) Text(value, style = PrismType.footnote, color = c.secondaryText)
+        Text(title, style = PrismType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (long) {
+            Text(
+                value,
+                style = if (mono) PrismType.mono else PrismType.subheadline,
+                color = c.secondaryText,
+            )
+        }
     }
 }
 
-fun Rows.switch(icon: Int?, title: String, below: String? = null, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) = row { p ->
+fun Rows.switch(icon: Int?, title: String, below: String? = null, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) = row(hasLeading = icon != null) { p, onPress ->
     val c = Prism.colors
     PrismRowShell(
         placement = p,
         enabled = enabled,
+        multiline = below != null,
+        haptic = if (on) PrismHaptic.TOGGLE_OFF else PrismHaptic.TOGGLE_ON,
+        onPressedChange = onPress,
         onClick = { if (enabled) set(!on) },
-        leading = icon?.let { { Sign(it, null, Modifier.size(22.dp), c.primary) } },
+        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
         trailing = { PrismSwitch(on, enabled) { set(it) } },
     ) {
-        Text(title, style = PrismType.callout, color = c.text)
-        if (below != null) Text(below, style = PrismType.footnote, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(title, style = PrismType.body, color = c.text)
+        if (below != null) {
+            Text(below, style = PrismType.subheadline, color = c.secondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-fun <T> Rows.choice(icon: Int?, title: String, options: List<Pair<T, String>>, now: T, enabled: Boolean = true, set: (T) -> Unit) = row { p ->
+fun <T> Rows.choice(icon: Int?, title: String, options: List<Pair<T, String>>, now: T, enabled: Boolean = true, set: (T) -> Unit) = row(hasLeading = icon != null) { p, _ ->
     val c = Prism.colors
+    val rowPad = Prism.insets.rowHorizontal
     PrismRowShell(
         placement = p,
-        leading = icon?.let { { Sign(it, null, Modifier.size(22.dp), c.primary) } },
+        multiline = true,
+        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
         verticalAlignment = Alignment.Top,
-        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
     ) {
-        Text(title, style = PrismType.callout, color = c.text)
-        Spacer(Modifier.height(2.dp))
+        Text(title, style = PrismType.body, color = c.text)
+        Spacer(Modifier.height(6.dp))
         PrismChoiceFlow(options, now, enabled = enabled, onChange = set)
+    }
+}
+
+/** 2~3 项互斥单选行：使用全胶囊滑动 `PrismSegmented`，比 Chip 流更紧凑利落。 */
+fun <T> Rows.segmented(icon: Int?, title: String, options: List<Pair<T, String>>, now: T, enabled: Boolean = true, set: (T) -> Unit) = row(hasLeading = icon != null) { p, _ ->
+    val c = Prism.colors
+    val rowPad = Prism.insets.rowHorizontal
+    PrismRowShell(
+        placement = p,
+        multiline = true,
+        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        verticalAlignment = Alignment.Top,
+        padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
+    ) {
+        Text(title, style = PrismType.body, color = c.text)
+        Spacer(Modifier.height(8.dp))
+        PrismSegmented(options, now, enabled = enabled, onChange = set)
+    }
+}
+
+/** 自定义任意内容行（用于主色圆点色板等定制控件，保持同组对齐与分隔线规范）。 */
+fun Rows.custom(icon: Int?, title: String, below: String? = null, content: @Composable ColumnScope.() -> Unit) = row(hasLeading = icon != null) { p, _ ->
+    val c = Prism.colors
+    val rowPad = Prism.insets.rowHorizontal
+    PrismRowShell(
+        placement = p,
+        multiline = true,
+        leading = icon?.let { { PrismBadge(it, size = 30.dp) } },
+        verticalAlignment = Alignment.Top,
+        padding = PaddingValues(horizontal = rowPad, vertical = 12.dp),
+    ) {
+        Text(title, style = PrismType.body, color = c.text)
+        if (below != null) {
+            Text(below, style = PrismType.subheadline, color = c.secondaryText)
+        }
+        Spacer(Modifier.height(8.dp))
+        content()
     }
 }
 
@@ -917,18 +1077,19 @@ fun Ask(
             onValueChange = { v = it },
             placeholder = hint,
             isError = wrong != null,
+            errorText = wrong,
+            shape = PrismShapes.xl,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions { if (wrong == null) done(v.text.trim()) },
         )
-        if (wrong != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(wrong, style = PrismType.caption1, color = c.error, modifier = Modifier.fillMaxWidth())
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrismButton(L.z("取消", "Cancel"), close, Modifier.weight(1f), kind = PrismButtonKind.TONAL)
-            PrismButton("OK", { done(v.text.trim()) }, Modifier.weight(1f), enabled = wrong == null, kind = PrismButtonKind.FILLED)
-        }
+        Spacer(Modifier.height(18.dp))
+        PrismAlertActions(
+            confirmText = "OK",
+            onConfirm = { done(v.text.trim()) },
+            dismissText = L.z("取消", "Cancel"),
+            onDismiss = close,
+            confirmEnabled = wrong == null,
+        )
     }
 }
 
@@ -951,26 +1112,52 @@ fun RowScope.Onward(text: String, h: Dp, icon: Int? = null, enabled: Boolean = t
     PrismButton(text, onClick, Modifier.weight(1f), kind = PrismButtonKind.FILLED, icon = icon, enabled = enabled, height = h)
 }
 
+/** 创建向导步骤页：统一边距，自动接入全局双向橡皮筋回弹 + 短内容兜底。 */
 @Composable
 fun Question(icon: Int, title: String, below: String, content: @Composable ColumnScope.() -> Unit) {
     val c = Prism.colors
-    PrismBounceContainer(Modifier.background(c.page)) {
+    val margin = Prism.insets.pageMargin
+    val coordinator = remember { PrismOverscrollCoordinator() }
+    val shortFallback = remember { PrismBouncePhysics() }
+    val factory = remember(coordinator) { PrismBounceOverscrollFactory(coordinator) }
+    val fallbackConn = rememberShortContentBounceConnection(shortFallback, coordinator)
+
+    CompositionLocalProvider(
+        LocalOverscrollFactory provides factory,
+        LocalPrismInScrollable provides true,
+    ) {
         Box(
-            Modifier.fillMaxSize().background(c.page).verticalScroll(rememberScrollState(), overscrollEffect = null),
-            Alignment.TopCenter,
+            Modifier
+                .fillMaxSize()
+                .background(c.page)
+                .nestedScroll(fallbackConn)
+                .clipToBounds()
+                .onSizeChanged { if (it.height > 0) shortFallback.viewportExtent = it.height.toFloat() }
+                .graphicsLayer { translationY = shortFallback.visualOffset },
         ) {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp),
-                Arrangement.spacedBy(18.dp),
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                Alignment.TopCenter,
             ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Art(icon, 56.dp)
-                Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = PrismType.title2, color = c.text)
-                    if (below.isNotEmpty()) Text(below, style = PrismType.footnote, color = c.secondaryText)
+                Column(
+                    Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = margin)
+                        .padding(top = 20.dp, bottom = 24.dp),
+                    Arrangement.spacedBy(PrismSpacing.sectionGap),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Art(icon, 52.dp)
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                            Text(title, style = PrismType.title2, color = c.text)
+                            if (below.isNotEmpty()) Text(below, style = PrismType.subheadline, color = c.secondaryText)
+                        }
+                    }
+                    content()
                 }
-            }
-                content()
             }
         }
     }
@@ -987,6 +1174,7 @@ fun Steps(
     content: @Composable (Int) -> Unit,
 ) {
     val c = Prism.colors
+    val margin = Prism.insets.pageMargin
     val part by animateFloatAsState((step + 1f) / count, tween(280), label = "step")
     Column(
         Modifier.fillMaxSize().background(c.page).systemBarsPadding().imePadding(),
@@ -994,21 +1182,21 @@ fun Steps(
     ) {
         if (step >= 0) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp, 8.dp).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 8.dp).heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (close != null) {
-                    PrismIconButton(R.drawable.ic_close, L.z("关闭", "Close"), close)
+                    PrismBarButton(R.drawable.ic_close, L.z("关闭", "Close"), close)
                 } else {
                     Spacer(Modifier.width(4.dp))
                 }
                 PrismProgress(part, Modifier.weight(1f), height = 5.dp)
                 Text(
                     "${step + 1} / $count",
-                    Modifier.padding(end = if (skip == null) 8.dp else 0.dp),
+                    Modifier.padding(end = if (skip == null) 4.dp else 0.dp),
                     style = PrismType.footnote.copy(fontWeight = FontWeight.SemiBold),
-                    color = c.text,
+                    color = c.secondaryText,
                 )
                 if (skip != null) {
                     PrismButton(L.z("稍后", "Later"), skip, kind = PrismButtonKind.PLAIN, height = 36.dp)
@@ -1028,7 +1216,7 @@ fun Steps(
         ) { content(it) }
         val h = 48.dp
         Row(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(20.dp, 12.dp),
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = margin, vertical = 12.dp),
             Arrangement.spacedBy(8.dp),
         ) {
             if (back != null) {
@@ -1046,11 +1234,23 @@ fun Modifier.turned(): Modifier {
 }
 
 @Composable
-fun TonalButton(text: String, enabled: Boolean = true, icon: Int? = null, onClick: () -> Unit) {
-    PrismButton(text, onClick, kind = PrismButtonKind.TONAL, icon = icon, enabled = enabled)
+fun TonalButton(
+    text: String,
+    enabled: Boolean = true,
+    icon: Int? = null,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
+    PrismButton(text, onClick, modifier, kind = PrismButtonKind.TONAL, icon = icon, enabled = enabled)
 }
 
 @Composable
-fun OnwardButton(text: String, enabled: Boolean = true, icon: Int? = null, onClick: () -> Unit) {
-    PrismButton(text, onClick, kind = PrismButtonKind.FILLED, icon = icon, enabled = enabled)
+fun OnwardButton(
+    text: String,
+    enabled: Boolean = true,
+    icon: Int? = null,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
+    PrismButton(text, onClick, modifier, kind = PrismButtonKind.FILLED, icon = icon, enabled = enabled)
 }

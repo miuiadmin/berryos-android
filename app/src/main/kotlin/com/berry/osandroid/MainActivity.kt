@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
@@ -71,9 +72,11 @@ import com.berry.osandroid.ui.DownloadPage
 import com.berry.osandroid.ui.ImagesPage
 import com.berry.osandroid.ui.ImportSetupPage
 import com.berry.osandroid.ui.L
+import com.berry.osandroid.ui.LicensesScreen
 import com.berry.osandroid.ui.LocalPrismDockInset
 import com.berry.osandroid.ui.Prism
 import com.berry.osandroid.ui.PrismAlert
+import com.berry.osandroid.ui.PrismAlertActions
 import com.berry.osandroid.ui.PrismButton
 import com.berry.osandroid.ui.PrismButtonKind
 import com.berry.osandroid.ui.PrismDialog
@@ -91,6 +94,7 @@ sealed interface Route {
     data class DownloadSetup(val downloadId: String) : Route
     data object CreateChooser : Route
     data class Device(val id: String, val page: String = "") : Route
+    data object Licenses : Route
 }
 
 /** A key [rememberSaveableStateHolder] can store in the saved instance state (plain strings only). */
@@ -101,6 +105,7 @@ private fun Route.stateKey(): String = when (this) {
     is Route.DownloadSetup -> "download-setup:$downloadId"
     Route.CreateChooser -> "create"
     is Route.Device -> "device:$id" + if (page.isNotEmpty()) "/$page" else ""
+    Route.Licenses -> "licenses"
 }
 
 class MainActivity : ComponentActivity() {
@@ -180,7 +185,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Spacer(Modifier.size(8.dp))
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState(), overscrollEffect = null),
+                    Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -189,24 +194,21 @@ class MainActivity : ComponentActivity() {
                             if (notes.isNotEmpty()) append("\n\n").append(notes)
                             append("\n\n").append(L.z("下载进度可在「设置 → 应用更新」中查看。", "Download progress is shown in Settings → App updates."))
                         },
-                        style = PrismType.footnote,
+                        style = PrismType.subheadline,
                         color = Prism.colors.secondaryText,
                         textAlign = TextAlign.Center,
                     )
                 }
                 Spacer(Modifier.size(18.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrismButton(L.z("稍后", "Later"), { showUpdateDialog = false }, Modifier.weight(1f), kind = PrismButtonKind.TONAL)
-                    PrismButton(
-                        L.z("下载并安装", "Download and install"),
-                        {
-                            showUpdateDialog = false
-                            updates.downloadAndInstall()
-                        },
-                        Modifier.weight(1f),
-                        kind = PrismButtonKind.FILLED,
-                    )
-                }
+                PrismAlertActions(
+                    confirmText = L.z("下载并安装", "Download and install"),
+                    onConfirm = {
+                        showUpdateDialog = false
+                        updates.downloadAndInstall()
+                    },
+                    dismissText = L.z("稍后", "Later"),
+                    onDismiss = { showUpdateDialog = false },
+                )
             }
         }
 
@@ -268,9 +270,11 @@ class MainActivity : ComponentActivity() {
                         onShow = { c -> push(Route.Device(c.id, "live")) },
                         onReview = { id -> push(Route.DownloadSetup(id)) },
                         onOpenImage = { id -> push(Route.ImageSetup(id)) },
+                        onOpenLicenses = { push(Route.Licenses) },
                         startContainer = startContainer,
                         stopContainer = stopContainer,
                     )
+                    Route.Licenses -> LicensesScreen(onBack = pop)
                     Route.CreateChooser -> CreateChooserPage(
                         images = images,
                         store = store,
@@ -377,6 +381,7 @@ class MainActivity : ComponentActivity() {
         onShow: (Container) -> Unit,
         onReview: (String) -> Unit,
         onOpenImage: (String) -> Unit,
+        onOpenLicenses: () -> Unit,
         startContainer: (Container) -> Unit,
         stopContainer: (Container) -> Unit,
     ) {
@@ -388,7 +393,10 @@ class MainActivity : ComponentActivity() {
             R.drawable.ic_download to L2("下载", "Download"),
             R.drawable.ic_settings to L2("设置", "Settings"),
         )
-        CompositionLocalProvider(LocalPrismDockInset provides 92.dp) {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        var measuredDockHeight by remember { mutableStateOf(82.dp + navBottom) }
+        val dockInset = measuredDockHeight.coerceAtLeast(82.dp + navBottom)
+        CompositionLocalProvider(LocalPrismDockInset provides dockInset) {
             Box(Modifier.fillMaxSize().background(Prism.colors.page)) {
                 AnimatedContent(
                     tab,
@@ -415,7 +423,7 @@ class MainActivity : ComponentActivity() {
                                 onCreate = { entry -> onOpenImage(entry.id) },
                             )
                             2 -> DownloadPage(downloads = downloads, onReview = onReview)
-                            else -> SettingsScreen()
+                            else -> SettingsScreen(onOpenLicenses = onOpenLicenses)
                         }
                     }
                 }
@@ -424,6 +432,7 @@ class MainActivity : ComponentActivity() {
                     selected = tab,
                     onSelected = setTab,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    onMeasuredHeight = { h -> measuredDockHeight = h + 6.dp },
                 )
             }
         }

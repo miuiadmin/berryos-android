@@ -1,13 +1,16 @@
 package com.berry.osandroid.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -22,11 +25,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * BerryOS Android 的 Prism 设计系统。
+ * BerryOS Android Prism 设计系统（对齐 FlClash / prism_ui 视觉规范）。
  *
- * 视觉语言移植自 FlClash 使用的 prism_ui（iOS 风格连续曲率、分组列表、
- * Material You 动态取色与四种配色风格），用 Jetpack Compose 原生绘制，
- * 不引入 Flutter 运行时。
+ * 原则：
+ * 1. 静态卡片/分组列表 0 边框、0 阴影，靠 HCT 校准明度阶梯（page / card / block / inset）分层；
+ * 2. 所有胶囊控件（Button / Dock / Segmented / Chip / BarButton）统一 CircleShape，杜绝非同心圆角；
+ * 3. 亮/暗双模式与 vivid / tinted / soft / monochrome 四套风格均遵守 WCAG 对比度与零紫泄漏。
  */
 enum class PrismColorStyle(val key: String, val zh: String, val en: String) {
     VIVID("vivid", "鲜明", "Vivid"),
@@ -38,6 +42,16 @@ enum class PrismColorStyle(val key: String, val zh: String, val en: String) {
         fun fromKey(key: String?): PrismColorStyle =
             entries.firstOrNull { it.key == key } ?: VIVID
     }
+}
+
+/** 语义化图标徽章色槽（取代按 drawable 资源 ID 随机哈希取色）。 */
+enum class PrismGlyphTone {
+    CONNECTION, // 主色（容器、网络、播放、核心操作）
+    DATA,       // +108°（存储、镜像、下载、文件、日志）
+    SETTINGS,   // -60°（外观、性能、分辨率、主题、语言）
+    SYSTEM,     // 低饱和中性（关于、许可、权限、信息）
+    DANGER,     // 语义红（删除、重置、错误）
+    SUCCESS,    // 语义绿（运行中、已完成、校验通过）
 }
 
 @Immutable
@@ -54,16 +68,22 @@ data class PrismColors(
     val onSecondaryContainer: Color,
     val tertiary: Color,
     val onTertiary: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
     val error: Color,
     val onError: Color,
     val errorContainer: Color,
     val onErrorContainer: Color,
     val success: Color,
+    val onSuccess: Color,
+    val successContainer: Color,
     val warning: Color,
+    val warningContainer: Color,
     val page: Color,
     val card: Color,
     val block: Color,
     val inset: Color,
+    val floating: Color,
     val text: Color,
     val secondaryText: Color,
     val tertiaryText: Color,
@@ -72,14 +92,23 @@ data class PrismColors(
     val glassTop: Color,
     val glassBottom: Color,
     val glassBorder: Color,
+    val glassHairline: Color,
+    val scrim: Color,
     val glyphPlates: List<Color>,
     val glyphInks: List<Color>,
+)
+
+@Immutable
+data class PrismListInsets(
+    val pageMargin: Dp = 16.dp,
+    val rowHorizontal: Dp = 16.dp,
 )
 
 @Immutable
 data class PrismTokens(
     val colors: PrismColors,
     val liquidGlass: Boolean,
+    val listInsets: PrismListInsets = PrismListInsets(),
 )
 
 val LocalPrism = staticCompositionLocalOf {
@@ -88,18 +117,22 @@ val LocalPrism = staticCompositionLocalOf {
 
 object Prism {
     val colors: PrismColors
-        @androidx.compose.runtime.Composable
+        @Composable
         get() = LocalPrism.current.colors
 
     val liquidGlass: Boolean
-        @androidx.compose.runtime.Composable
+        @Composable
         get() = LocalPrism.current.liquidGlass
+
+    val insets: PrismListInsets
+        @Composable
+        get() = LocalPrism.current.listInsets
 }
 
 /** FlClash 默认主色（red accent）。 */
 val PrismDefaultRed = Color(0xFFF44847)
 
-/** 主题可选主色，顺序对应 FlClash 风格的红 / 蓝 / 绿 / 紫 / 橙 / 粉。 */
+/** 主题可选主色：红 / 蓝 / 绿 / 紫 / 橙 / 粉。 */
 val PrismSeedChoices: List<Pair<Long, Color>> = listOf(
     0xFFF44847L to Color(0xFFF44847),
     0xFF007AFFL to Color(0xFF007AFF),
@@ -132,6 +165,13 @@ private fun rgbToHsl(color: Color): FloatArray {
 private fun hsl(h: Float, s: Float, l: Float): Color =
     Color.hsl(if (h < 0f) (h % 360f + 360f) % 360f else h % 360f, clamp01(s), clamp01(l))
 
+/** prism_ui 错误色避让（errorHue = 25°, 距 35° 内自动偏移 ±45°）。 */
+private fun avoidErrorHue(hue: Float, direction: Float): Float {
+    val h = ((hue % 360f) + 360f) % 360f
+    val diff = abs(((h - 25f + 540f) % 360f) - 180f)
+    return if (diff < 35f) ((h + 45f * direction) % 360f + 360f) % 360f else h
+}
+
 fun prismColors(
     seed: Color,
     dark: Boolean,
@@ -141,131 +181,220 @@ fun prismColors(
     val base = dynamic?.primary ?: seed
     val (hue, rawSat, rawLum) = rgbToHsl(base).let { Triple(it[0], it[1], it[2]) }
     val sat = when (style) {
-        PrismColorStyle.VIVID -> rawSat.coerceAtLeast(0.62f)
-        PrismColorStyle.TINTED -> rawSat.coerceAtLeast(0.5f)
-        PrismColorStyle.SOFT -> rawSat * 0.55f
+        PrismColorStyle.VIVID -> rawSat.coerceAtLeast(0.65f)
+        PrismColorStyle.TINTED -> rawSat.coerceAtLeast(0.58f)
+        PrismColorStyle.SOFT -> (rawSat * 0.52f).coerceIn(0.28f, 0.52f)
         PrismColorStyle.MONOCHROME -> 0f
     }
+
     val primary = when {
-        dynamic != null -> dynamic.primary
+        style == PrismColorStyle.MONOCHROME -> if (dark) Color(0xFFF6F6F6) else Color(0xFF1B1B1B)
+        dynamic != null && style == PrismColorStyle.VIVID -> dynamic.primary
         style == PrismColorStyle.VIVID || style == PrismColorStyle.TINTED ->
-            if (dark) hsl(hue, sat, rawLum.coerceIn(0.6f, 0.68f)) else base
-        style == PrismColorStyle.SOFT -> hsl(hue, sat, if (dark) 0.68f else 0.46f)
-        else -> hsl(hue, 0f, if (dark) 0.78f else 0.34f)
+            if (dark) hsl(hue, sat, rawLum.coerceIn(0.56f, 0.68f)) else base
+        else -> hsl(hue, sat, if (dark) 0.72f else 0.44f) // SOFT
     }
-    val onPrimary = if (primary.luminance() > 0.52f) Color(0xFF161616) else Color.White
-    val primaryContainer = hsl(hue, sat * 0.34f, if (dark) 0.26f else 0.9f)
-    val onPrimaryContainer = hsl(hue, sat * 0.45f, if (dark) 0.92f else 0.2f)
-    val tint = when (style) {
-        PrismColorStyle.TINTED -> 0.075f
-        PrismColorStyle.VIVID -> 0.022f
-        PrismColorStyle.SOFT -> 0.03f
+    val onPrimary = when {
+        style == PrismColorStyle.MONOCHROME -> if (dark) Color(0xFF1B1B1B) else Color(0xFFF6F6F6)
+        primary.luminance() > 0.46f -> Color(0xFF161616)
+        else -> Color.White
+    }
+
+    // HCT 校准表面明度阶梯（对照 prism_ui Light T=94/98/94/90, Dark T=6/15/21/27）
+    val neutralPage = if (dark) Color(0xFF131313) else Color(0xFFEEEEEE)
+    val neutralCard = if (dark) Color(0xFF262626) else Color(0xFFF9F9F9)
+    val neutralBlock = if (dark) Color(0xFF323232) else Color(0xFFEEEEEE)
+    val neutralInset = if (dark) Color(0xFF404040) else Color(0xFFE2E2E2)
+
+    val tintWeight = when (style) {
+        PrismColorStyle.TINTED -> if (dark) 0.085f else 0.055f
+        PrismColorStyle.SOFT -> if (dark) 0.030f else 0.020f
+        PrismColorStyle.VIVID -> if (dark) 0.014f else 0.008f
         PrismColorStyle.MONOCHROME -> 0f
     }
-    val page = hsl(hue, tint * if (dark) 0.55f else 1f, if (dark) 0.058f else 0.95f)
-    val card = hsl(hue, tint * if (dark) 0.85f else 0.45f, if (dark) 0.11f else 0.992f)
-    val block = hsl(hue, tint * if (dark) 1.1f else 1.15f, if (dark) 0.165f else 0.905f)
-    val inset = hsl(hue, tint * if (dark) 1.2f else 1.25f, if (dark) 0.225f else 0.865f)
-    val text = if (dark) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
-    val secondaryText = if (dark) Color(0x99EBEBF5) else Color(0x996C6C70)
-    val tertiaryText = if (dark) Color(0x66EBEBF5) else Color(0x806C6C70)
-    val separator = if (dark) Color(0x1FFFFFFF) else Color(0x16000000)
-    val border = if (dark) Color(0x14FFFFFF) else Color(0x0D000000)
-    val secondary = hsl((hue + 16f) % 360f, sat * 0.4f, if (dark) 0.72f else 0.44f)
-    val secondaryContainer = hsl(hue, sat * 0.28f, if (dark) 0.24f else 0.9f)
-    val tertiary = hsl((hue + 108f) % 360f, sat * 0.75f, if (dark) 0.68f else 0.48f)
-    val error = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
-    val onError = Color.White
-    val errorContainer = if (dark) Color(0xFF4A1714) else Color(0xFFFFE5E3)
-    val onErrorContainer = if (dark) Color(0xFFFFDAD6) else Color(0xFF5A0B08)
-    val success = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
-    val warning = if (dark) Color(0xFFFFD60A) else Color(0xFFFF9F0A)
-    val plateTone = if (dark) 0.62f else 0.52f
-    val plateSat = max(sat, 0.55f)
-    val plates = listOf(
-        hsl(hue, plateSat, plateTone),
-        hsl(hue + 108f, plateSat, plateTone),
-        hsl(hue - 60f, plateSat, plateTone),
-        hsl(hue, 0.14f, if (dark) 0.6f else 0.56f),
-    )
-    val inks = plates.map { p -> if (p.luminance() > 0.5f) hsl(hue, 0.3f, 0.16f) else Color.White }
-    val glassTop = card.copy(alpha = if (dark) 0.86f else 0.9f)
-    val glassBottom = card.copy(alpha = if (dark) 0.68f else 0.72f)
-    val glassBorder = if (dark) Color(0x38FFFFFF) else Color(0xA6FFFFFF)
-    return PrismColors(
-        dark = dark, style = style,
-        primary = primary, onPrimary = onPrimary,
-        primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary, onSecondary = if (secondary.luminance() > 0.5f) Color(0xFF161616) else Color.White,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = if (dark) Color(0xFFE5E5EA) else Color(0xFF1C1C1E),
-        tertiary = tertiary, onTertiary = if (tertiary.luminance() > 0.5f) Color(0xFF161616) else Color.White,
-        error = error, onError = onError, errorContainer = errorContainer, onErrorContainer = onErrorContainer,
-        success = success, warning = warning,
-        page = page, card = card, block = block, inset = inset,
-        text = text, secondaryText = secondaryText, tertiaryText = tertiaryText,
-        separator = separator, border = border,
-        glassTop = glassTop, glassBottom = glassBottom, glassBorder = glassBorder,
-        glyphPlates = plates, glyphInks = inks,
-    )
-}
+    val tintSource = hsl(hue, sat.coerceAtLeast(0.45f), if (dark) 0.50f else 0.55f)
+    val page = if (tintWeight > 0f) lerp(neutralPage, tintSource, tintWeight) else neutralPage
+    val card = if (tintWeight > 0f) lerp(neutralCard, tintSource, tintWeight * if (dark) 0.85f else 0.40f) else neutralCard
+    val block = if (tintWeight > 0f) lerp(neutralBlock, tintSource, tintWeight * 1.10f) else neutralBlock
+    val inset = if (tintWeight > 0f) lerp(neutralInset, tintSource, tintWeight * 1.25f) else neutralInset
+    val floating = if (dark) block else card
 
-/** 连续曲率圆角（squircle）路径，近似 iOS/prism_ui 的 superellipse。 */
-class PrismSquircle(private val radius: Dp) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val r = with(density) { radius.toPx() }.coerceAtMost(min(size.width, size.height) / 2f)
-        if (r <= 0.01f) return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-        val w = size.width
-        val h = size.height
-        val k = r * 0.34f
-        val path = Path().apply {
-            moveTo(r, 0f)
-            lineTo(w - r, 0f)
-            cubicTo(w - k, 0f, w, k, w, r)
-            lineTo(w, h - r)
-            cubicTo(w, h - k, w - k, h, w - r, h)
-            lineTo(r, h)
-            cubicTo(k, h, 0f, h - k, 0f, h - r)
-            lineTo(0f, r)
-            cubicTo(0f, k, k, 0f, r, 0f)
-            close()
-        }
-        return Outline.Generic(path)
+    val primaryContainer = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFF38383A) else Color(0xFFE2E2E2)
+        else -> hsl(hue, (sat * 0.48f).coerceAtMost(0.55f), if (dark) 0.25f else 0.91f)
     }
+    val onPrimaryContainer = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFFF6F6F6) else Color(0xFF1B1B1B)
+        else -> hsl(hue, (sat * 0.55f).coerceAtMost(0.65f), if (dark) 0.92f else 0.22f)
+    }
+
+    val secondary = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFFC6C6C6) else Color(0xFF474747)
+        else -> hsl((hue + 18f) % 360f, sat * 0.42f, if (dark) 0.72f else 0.44f)
+    }
+    val secondaryContainer = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFF323232) else Color(0xFFE8E8E8)
+        else -> hsl(hue, sat * 0.26f, if (dark) 0.24f else 0.90f)
+    }
+    val tertiaryHue = avoidErrorHue(hue + 108f, +1f)
+    val tertiary = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFFA8A8A8) else Color(0xFF5C5C5C)
+        else -> hsl(tertiaryHue, sat * 0.72f, if (dark) 0.68f else 0.44f)
+    }
+    val tertiaryContainer = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFF363636) else Color(0xFFE6E6E6)
+        else -> hsl(tertiaryHue, (sat * 0.35f).coerceAtMost(0.45f), if (dark) 0.24f else 0.90f)
+    }
+    val onTertiaryContainer = when (style) {
+        PrismColorStyle.MONOCHROME -> if (dark) Color(0xFFF6F6F6) else Color(0xFF1B1B1B)
+        else -> hsl(tertiaryHue, (sat * 0.5f).coerceAtMost(0.6f), if (dark) 0.92f else 0.20f)
+    }
+
+    // 文本与分割线（保证 Light secondaryText 对比度 > 7:1，绝不发灰失读）
+    val text = if (dark) Color(0xFFF6F6F6) else Color(0xFF1B1B1B)
+    val secondaryText = if (dark) Color(0xFFC6C6C6) else Color(0xFF525257)
+    val tertiaryText = if (dark) Color(0xFF8E8E93) else Color(0xFF8A8A8E)
+    val separator = if (dark) Color(0x26FFFFFF) else Color(0x24000000)
+    val border = if (dark) Color(0x22FFFFFF) else Color(0x18000000)
+
+    // 语义状态色（对齐 prism_ui iOS 27 语义色板）
+    val error = if (dark) Color(0xFFFF4245) else Color(0xFFFF383C)
+    val onError = Color.White
+    val errorContainer = if (dark) Color(0xFF471917) else Color(0xFFFFE5E4)
+    val onErrorContainer = if (dark) Color(0xFFFFDAD8) else Color(0xFF5F0E0B)
+    val success = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
+    val onSuccess = Color.White
+    val successContainer = if (dark) Color(0xFF163820) else Color(0xFFE3F7E8)
+    val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF8D28)
+    val warningContainer = if (dark) Color(0xFF402B0E) else Color(0xFFFFF0DE)
+
+    // 4 组语义 GlyphBadge 色板（支持真单色 + 错误色避让）
+    val plates: List<Color>
+    val inks: List<Color>
+    if (style == PrismColorStyle.MONOCHROME) {
+        plates = if (dark) {
+            listOf(Color(0xFFF2F2F2), Color(0xFFD0D0D0), Color(0xFFAEAEAE), Color(0xFF8C8C8C))
+        } else {
+            listOf(Color(0xFF202020), Color(0xFF4A4A4A), Color(0xFF707070), Color(0xFF909090))
+        }
+        inks = plates.map { if (dark) Color(0xFF161616) else Color.White }
+    } else {
+        val plateL = if (dark) 0.56f else 0.48f
+        val plateS = sat.coerceIn(0.45f, 0.85f)
+        val dataHue = avoidErrorHue(hue + 108f, +1f)
+        val settingsHue = avoidErrorHue(hue - 60f, -1f)
+        plates = listOf(
+            primary,
+            hsl(dataHue, plateS, plateL),
+            hsl(settingsHue, plateS, plateL),
+            hsl(hue, 0.12f, if (dark) 0.52f else 0.50f),
+        )
+        inks = plates.mapIndexed { idx, p ->
+            if (idx == 0) onPrimary
+            else if (p.luminance() > 0.48f) Color(0xFF161616) else Color.White
+        }
+    }
+
+    // Liquid Glass 表面参数（对齐 prism_ui pill / regular 预设）
+    val darkGlassBase = lerp(card, Color.White, 0.08f)
+    val glassTop = if (dark) darkGlassBase.copy(alpha = 0.93f) else Color(0xFFFDFDFD).copy(alpha = 0.96f)
+    val glassBottom = if (dark) darkGlassBase.copy(alpha = 0.86f) else Color(0xFFF4F4F4).copy(alpha = 0.90f)
+    val glassBorder = if (dark) Color(0x2EFFFFFF) else Color(0x88FFFFFF)
+    val glassHairline = if (dark) Color(0x14FFFFFF) else Color(0x1A000000)
+    val scrim = if (dark) Color(0x7A000000) else Color(0x33000000)
+
+    return PrismColors(
+        dark = dark,
+        style = style,
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = if (secondary.luminance() > 0.46f) Color(0xFF161616) else Color.White,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = if (dark) Color(0xFFE5E5EA) else Color(0xFF1B1B1B),
+        tertiary = tertiary,
+        onTertiary = if (tertiary.luminance() > 0.46f) Color(0xFF161616) else Color.White,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        error = error,
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer,
+        success = success,
+        onSuccess = onSuccess,
+        successContainer = successContainer,
+        warning = warning,
+        warningContainer = warningContainer,
+        page = page,
+        card = card,
+        block = block,
+        inset = inset,
+        floating = floating,
+        text = text,
+        secondaryText = secondaryText,
+        tertiaryText = tertiaryText,
+        separator = separator,
+        border = border,
+        glassTop = glassTop,
+        glassBottom = glassBottom,
+        glassBorder = glassBorder,
+        glassHairline = glassHairline,
+        scrim = scrim,
+        glyphPlates = plates,
+        glyphInks = inks,
+    )
 }
 
+/** 硬件加速连续圆角（无单段贝塞尔 C² 折点，支持原生 RenderNode 投影与抗锯齿）。 */
+class PrismSquircle(private val radius: Dp) : Shape {
+    private val delegate = RoundedCornerShape(radius)
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        delegate.createOutline(size, layoutDirection, density)
+
+    override fun equals(other: Any?): Boolean = other is PrismSquircle && other.radius == radius
+    override fun hashCode(): Int = radius.hashCode()
+}
+
+/** 标准化 Prism 圆角阶梯（严格同心，全胶囊一律用 CircleShape）。 */
 object PrismShapes {
-    val xs = PrismSquircle(4.dp)
-    val sm = PrismSquircle(8.dp)
-    val md = PrismSquircle(16.dp)
-    val lg = PrismSquircle(20.dp)
-    val xl = PrismSquircle(24.dp)
-    val group = PrismSquircle(26.dp)
-    val card = PrismSquircle(26.dp)
-    val alert = PrismSquircle(34.dp)
-    val button = PrismSquircle(22.dp)
-    val chip = PrismSquircle(16.dp)
-    val badge = PrismSquircle(9.dp)
-    val full = androidx.compose.foundation.shape.CircleShape
+    val xs: Shape = RoundedCornerShape(4.dp)
+    val sm: Shape = RoundedCornerShape(8.dp)       // GlyphBadge / Tag
+    val md: Shape = RoundedCornerShape(16.dp)      // 独立卡片 / 普通输入框 / Notice
+    val lg: Shape = RoundedCornerShape(20.dp)
+    val xl: Shape = RoundedCornerShape(24.dp)      // 弹窗内胶囊输入框
+    val group: Shape = RoundedCornerShape(26.dp)   // Inset Grouped 分组列表容器
+    val card: Shape = RoundedCornerShape(16.dp)    // 独立内容卡片（不再臃肿 26dp）
+    val floating: Shape = RoundedCornerShape(28.dp) // Sheet / 浮层
+    val alert: Shape = RoundedCornerShape(34.dp)   // iOS 居中弹窗
+    val button: Shape = CircleShape                // 全胶囊按钮
+    val chip: Shape = CircleShape                  // 全胶囊 Chip
+    val badge: Shape = RoundedCornerShape(8.dp)    // 30dp 图标徽章
+    val full: Shape = CircleShape
 }
 
-/** iOS Dynamic Type 尺度的 1:1 Compose 版（prism_ui typography.dart）。 */
+/** iOS Dynamic Type 尺度的 Compose 规范（prism_ui typography.dart）。 */
 object PrismType {
     private val family = FontFamily.Default
     val display = TextStyle(fontFamily = family, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-    val largeTitle = TextStyle(fontFamily = family, fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-    val title1 = TextStyle(fontFamily = family, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-    val pageTitle = TextStyle(fontFamily = family, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
-    val title2 = TextStyle(fontFamily = family, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+    val largeTitle = TextStyle(fontFamily = family, fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+    val title1 = TextStyle(fontFamily = family, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val pageTitle = TextStyle(fontFamily = family, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+    val title2 = TextStyle(fontFamily = family, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp)
     val title3 = TextStyle(fontFamily = family, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    val headline = TextStyle(fontFamily = family, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+    val headline = TextStyle(fontFamily = family, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
     val body = TextStyle(fontFamily = family, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
     val callout = TextStyle(fontFamily = family, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
     val subheadline = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+    val button = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
     val footnote = TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
     val caption1 = TextStyle(fontFamily = family, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
     val caption2 = TextStyle(fontFamily = family, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
-    // 兼容旧页面里 Material 3 Expressive 的排版名，统一映射到 iOS/prism_ui 尺度。
+    val dockLabel = TextStyle(fontFamily = family, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp)
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
+
+    // 兼容旧页面排版名（统一映射至 iOS/prism_ui 尺度）
     val displayLarge = display
     val headlineSmallEmphasized = title2
     val titleLargeEmphasized = title2
